@@ -79,16 +79,7 @@
         .stepper { display: flex; align-items: center; justify-content: center; gap: 18px; margin-bottom: 8px; }
         .step { width: 58px; height: 58px; border: 2px solid #000000; background: #dddddd; font-size: 30px; font-weight: bold;
             display: flex; align-items: center; justify-content: center; cursor: pointer; user-select: none; }
-        .step.locked { opacity: 0.3; pointer-events: none; }
         .score-big { font-size: 44px; font-weight: bold; min-width: 50px; text-align: center; }
-
-        /* --- Spassfeature: Fake-Werbebanner + 10s-Zwangswarten pro Bahn --- */
-        .ad-banner { border: 3px solid #b00000; background: #ffff00; text-align: center; padding: 10px 8px; margin-bottom: 14px;
-            line-height: 1.35; animation: adpulse 1s steps(2) infinite; }
-        .ad-banner .big { font-size: 19px; font-weight: bold; color: #b00000; letter-spacing: .5px; }
-        .ad-banner .small { font-size: 13px; color: #000; }
-        @keyframes adpulse { 0% { background:#ffff00; } 50% { background:#ff9900; } 100% { background:#ffff00; } }
-        .wait-msg { text-align: center; font-size: 15px; font-weight: bold; color: #b00000; margin-bottom: 12px; }
 
         .holebar { display: flex; gap: 2px; margin-bottom: 6px; }
         .hseg { flex: 1; cursor: pointer; align-self: center; border: 1px solid #000; }
@@ -361,39 +352,13 @@
         return '<div class="tstats-wrap"><div class="tstats-lbl">' + chartIc + head + '</div>' + inner + '</div>';
     }
 
-    // --- Spassfeature: 10s-Zwangswarten pro Bahn (Fake "FREE VERSION") ---
-    const LOCK_SECONDS = 10;
-    function lockKey() { return state.playerId + '-' + state.hole; }
-    function isLocked() { return state.unlockedKey !== lockKey(); }
-    function clearLock() {
-        if (state._lockTimer) { clearInterval(state._lockTimer); state._lockTimer = null; }
-        state.countingKey = null;
-        state.unlockedKey = null;   // beim Verlassen zurücksetzen -> nächste Bahn wartet wieder
-    }
-    function startLockCountdown() {
-        const key = lockKey();
-        if (state.countingKey === key) return;          // läuft bereits für diese Bahn
-        if (state._lockTimer) clearInterval(state._lockTimer);
-        state.countingKey = key;
-        state.secondsLeft = LOCK_SECONDS;
-        state._lockTimer = setInterval(() => {
-            state.secondsLeft--;
-            if (state.secondsLeft <= 0) {
-                clearInterval(state._lockTimer); state._lockTimer = null;
-                state.unlockedKey = key; state.countingKey = null;
-                if (state.view === 'detail') render();   // Stepper freischalten
-            } else {
-                const el = document.getElementById('waitMsg');
-                if (el) el.textContent = 'FREE VERSION – Freischaltung in ' + state.secondsLeft + ' Sekunden …';
-            }
-        }, 1000);
-    }
-
     function renderDetail() {
         const pid = state.playerId, hole = state.hole, i = playerIndex(pid), c = colorOf(i);
         const name = nameOf(pid);
         const sc = scoreOf(pid, hole);
-        const locked = isLocked();
+        const ch = choiceOf(name, hole);
+        const ball = ch && ch.ball ? ch.ball : null;
+        const note = ch && ch.note ? ch.note : '';
 
         let seg = '';
         for (let h = 1; h <= TRACK_COUNT; h++) {
@@ -415,13 +380,10 @@
             + '<div class="gesamt"><div class="lbl">Gesamt</div><div class="val">' + totalOf(pid) + '</div></div>'
             + '</div>'
             + '<div class="dcard">'
-            + '<div class="ad-banner"><div class="big">FREE VERSION</div>'
-            + '<div class="small">Wenn du keine FREE willst: 14.– / Monat zahlen.</div></div>'
             + '<div class="caption">Schläge auf Bahn ' + hole + '</div>'
-            + (locked ? '<div class="wait-msg" id="waitMsg">FREE VERSION – Freischaltung in ' + LOCK_SECONDS + ' Sekunden …</div>' : '')
-            + '<div class="stepper"><div class="step step-minus' + (locked ? ' locked' : '') + '" id="minus">−</div>'
-            + '<div class="score-big">' + (locked ? '🔒' : (sc > 0 ? sc : '–')) + '</div>'
-            + '<div class="step step-plus' + (locked ? ' locked' : '') + '" id="plus">+</div></div>'
+            + '<div class="stepper"><div class="step step-minus" id="minus">−</div>'
+            + '<div class="score-big">' + (sc > 0 ? sc : '–') + '</div>'
+            + '<div class="step step-plus" id="plus">+</div></div>'
             + '</div>'
             + '<div style="margin-top:14px;"><div class="holebar">' + seg + '</div>'
             + '<div class="bar-legend"><span>Bahn ' + hole + ' · antippen</span><span>' + playedOf(pid) + ' / ' + TRACK_COUNT + '</span><span>Bahn ' + TRACK_COUNT + '</span></div></div>'
@@ -429,18 +391,15 @@
                 ? '<button class="btn btn-green" id="weiterBtn" style="margin-top:12px;">' + IC.check + (playedOf(pid) >= TRACK_COUNT ? 'Mein Spiel beenden' : 'Zur Übersicht') + '</button>'
                 : '<button class="btn btn-green" id="weiterBtn" style="margin-top:12px;">Weiter ' + IC.arrow + '</button>');
 
-        document.getElementById('backBtn').addEventListener('click', () => { clearLock(); state.view = 'main'; render(); });
+        document.getElementById('backBtn').addEventListener('click', () => { state.view = 'main'; render(); });
         document.getElementById('prevBtn').addEventListener('click', () => { if (hole > 1) { state.hole--; render(); } });
         document.getElementById('nextBtn').addEventListener('click', () => { if (hole < TRACK_COUNT) { state.hole++; render(); } });
-        document.getElementById('weiterBtn').addEventListener('click', () => { if (hole < TRACK_COUNT) { state.hole++; render(); } else { clearLock(); state.view = 'main'; render(); } });
+        document.getElementById('weiterBtn').addEventListener('click', () => { if (hole < TRACK_COUNT) { state.hole++; render(); } else { state.view = 'main'; render(); } });
         document.getElementById('minus').addEventListener('click', () => changeScore(pid, hole, -1));
         document.getElementById('plus').addEventListener('click', () => changeScore(pid, hole, +1));
         app.querySelectorAll('[data-jump]').forEach(el => {
             el.addEventListener('click', () => { state.hole = parseInt(el.dataset.jump); render(); });
         });
-
-        // Wenn diese Bahn noch gesperrt ist -> 10s-Countdown starten (idempotent pro Bahn)
-        if (locked) startLockCountdown();
     }
 
     function changeScore(pid, hole, delta) {
