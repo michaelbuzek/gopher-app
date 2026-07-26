@@ -952,14 +952,14 @@ def minigolf_index():
 # --- MEINE BÄLLE (Ball-Verwaltung) ---
 @app.route('/balls')
 def balls_admin():
-    """Ball-Verwaltung 'Meine Bälle' — Spieler kommt per ?player= oder localStorage."""
-    return render_template('balls.html')
+    """Ball-Verwaltung 'Meine Bälle' — im Minimal-Modus ausgeblendet (Route bleibt, leitet auf Home)."""
+    return redirect(url_for('home'))
 
 # --- BÄLLE MITNEHMEN (Packliste) ---
 @app.route('/pack')
 def pack_list():
-    """'Bälle mitnehmen' — Packliste pro Anlage (Mehrfachauswahl)."""
-    return render_template('pack.html')
+    """'Bälle mitnehmen' — im Minimal-Modus ausgeblendet (Route bleibt, leitet auf Home)."""
+    return redirect(url_for('home'))
 
 # --- SCRABBLE ---
 @app.route('/scrabble')
@@ -1057,11 +1057,13 @@ def save():
             return jsonify({'status': 'error', 'message': 'No data received'}), 400
         
         # Validate required fields
-        required_fields = ['date', 'place', 'players']
+        # MINIMAL-MODUS: kein Ort mehr — ein Spiel braucht nur Datum + Spieler.
+        # (Bahnenzahl kommt separat; place ist optional, damit alte Aufrufer nicht brechen.)
+        required_fields = ['date', 'players']
         for field in required_fields:
             if not data.get(field):
                 return jsonify({'status': 'error', 'message': f'Missing required field: {field}'}), 400
-        
+
         # Guard: solange eine Runde läuft, kein neues Spiel (PLONKY-Prinzip: erst beenden)
         running = Game.query.filter_by(is_finished=False).order_by(Game.id.desc()).first()
         if running:
@@ -1072,31 +1074,30 @@ def save():
                 'message': 'Es läuft bereits eine Runde. Erst beenden.'
             }), 409
 
-        place_name = data.get('place').strip()
-        track_count = data.get('track_count', 18)
+        place_name = (data.get('place') or '').strip()
+        track_count = int(data.get('track_count') or 18)
 
-        # Find or create place
-        place = Place.query.filter_by(name=place_name).first()
+        # Ort ist im Minimal-Modus optional. Nur wenn ein Name kommt, wird (wie früher)
+        # eine Anlage gefunden/angelegt — sonst bleibt place leer / place_id None.
         place_id = None
-        
-        if place:
-            place_id = place.id
-            # Use place's track count if provided
-            track_count = place.track_count
-        else:
-            # Create new place on-the-fly
-            new_place = Place(name=place_name, track_count=track_count)
-            db.session.add(new_place)
-            db.session.flush()  # Get ID
-            new_place.setup_default_tracks()
-            place_id = new_place.id
-            log_action(f"Auto-created place: {place_name}")
-        
+        if place_name:
+            place = Place.query.filter_by(name=place_name).first()
+            if place:
+                place_id = place.id
+                track_count = place.track_count
+            else:
+                new_place = Place(name=place_name, track_count=track_count)
+                db.session.add(new_place)
+                db.session.flush()  # Get ID
+                new_place.setup_default_tracks()
+                place_id = new_place.id
+                log_action(f"Auto-created place: {place_name}")
+
         # Create game
         game = Game(
             date=data.get('date'),
-            place=place_name,  # Keep for compatibility
-            place_id=place_id,  # NEW: Reference to Place
+            place=place_name,  # leer im Minimal-Modus (Spalte bleibt, nur ungenutzt)
+            place_id=place_id,  # None im Minimal-Modus
             track_count=track_count,
             is_finished=False  # NEU: frisch angelegte Runde läuft
         )
@@ -1340,8 +1341,8 @@ def active_game():
 
 @app.route('/analytics')
 def analytics_page():
-    """Statistik-Seite pro Profil (Umpa/Lumpa) — Spieler kommt per ?player= oder localStorage."""
-    return render_template('analytics.html')
+    """Statistik-Seite — im Minimal-Modus ausgeblendet (Route bleibt, leitet auf Home)."""
+    return redirect(url_for('home'))
 
 
 @app.route('/api/analytics', methods=['GET'])
@@ -1920,7 +1921,8 @@ def api_status():
 
 @app.route('/settings')
 def settings():
-    """Settings page with real data"""
+    """Anlagen-Verwaltung — im Minimal-Modus ausgeblendet (Route bleibt, leitet auf Home)."""
+    return redirect(url_for('home'))
     try:
         # Get current statistics
         stats = {

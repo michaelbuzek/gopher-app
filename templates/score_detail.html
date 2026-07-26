@@ -8,168 +8,105 @@
     <meta name="apple-mobile-web-app-title" content="Gopher Minigolf">
     <title>🏌️ Gopher Minigolf - Score Eingabe</title>
     <style>
+        /* ================================================================
+           MINIMAL-MODUS: bewusst schlichter/altbackener Look (Serif, s/w,
+           harte Ränder, keine Rundungen, keine Farben). Klassennamen bleiben
+           erhalten, damit das JS unverändert weiterläuft.
+           ================================================================ */
         * { box-sizing: border-box; }
-        :root {
-            --bg: #FAFAF7;
-            --card: #ffffff;
-            --line: #e6e7e1;
-            --line-soft: #eef0ea;
-            --tile: #edefe8;
-            --ink: #222222;
-            --ink-2: #5b5f58;
-            --ink-3: #8a8f88;
-            --ink-4: #a0a49d;
-            --muted: #c2c6bf;
-            --green: #21B458;
-        }
-        html, body {
-            margin: 0; padding: 0; background: var(--bg); color: var(--ink);
-            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-            -webkit-font-smoothing: antialiased;
-        }
+        html, body { margin: 0; padding: 0; background: #ffffff; color: #000000;
+            font-family: "Times New Roman", Times, serif; font-size: 16px; }
         .wrap { max-width: 480px; margin: 0 auto; padding: 16px 16px 28px; min-height: 100vh; min-height: 100svh; display: flex; flex-direction: column; }
-        /* Safe-Area + sichtbare Viewport-Höhe: auf Mobile (Safari-Leiste, iPhone-Home-Indicator) wird unten nichts mehr abgeschnitten */
         @supports (padding: max(0px)) { .wrap { padding-bottom: max(28px, calc(env(safe-area-inset-bottom) + 12px)); } }
-        .loc { display: flex; align-items: center; gap: 5px; color: var(--green); font-weight: 600; font-size: 16px; }
-        .loc svg { width: 18px; height: 18px; }
-        .sub { font-size: 13px; color: var(--ink-3); margin: 3px 0 16px; }
-        .section-label { font-size: 12px; letter-spacing: 1px; color: var(--ink-3); font-weight: 600; }
+        .sub { font-size: 13px; color: #444; margin: 3px 0 16px; }
+        .section-label { font-size: 13px; font-weight: bold; text-transform: uppercase; }
 
         .row-between { display: flex; align-items: center; justify-content: space-between; }
-        .pill-btn { display: inline-flex; align-items: center; gap: 5px; background: var(--card); border: 1px solid var(--line);
-            border-radius: 20px; padding: 6px 12px; font-size: 14px; color: var(--ink-2); cursor: pointer; }
-        .pill-btn svg { width: 16px; height: 16px; }
-        .link-green { display: inline-flex; align-items: center; gap: 5px; color: var(--green); font-size: 14px; font-weight: 600; cursor: pointer; }
-        .link-green svg { width: 15px; height: 15px; }
+        .pill-btn { display: inline-block; background: #dddddd; border: 2px solid #000000;
+            padding: 5px 10px; font-size: 14px; color: #0000ee; text-decoration: underline; cursor: pointer; }
+        .pill-btn svg { display: none; }
 
         /* --- Scorecard cards --- */
-        .pcard { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px; margin-bottom: 12px; }
-        .pcard.lead { border-width: 2px; }
-        .pcard-head { display: flex; align-items: center; gap: 11px; margin-bottom: 12px; cursor: pointer; }
-        .rank { font-size: 15px; color: var(--ink-4); font-weight: 600; }
-        .avatar { width: 38px; height: 38px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 600; overflow: hidden; }
-        .avatar img { width: 100%; height: 100%; object-fit: cover; }
-        .pname { font-size: 18px; font-weight: 600; }
+        .pcard { background: #ffffff; border: 2px solid #000000; padding: 12px; margin-bottom: 12px; }
+        .pcard.lead { background: #ffffcc; }
+        .pcard-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; cursor: pointer; }
+        .rank { font-size: 15px; font-weight: bold; }
+        .avatar { display: none; }
+        .pname { font-size: 18px; font-weight: bold; }
         .pmeta { margin-left: auto; display: flex; align-items: baseline; gap: 6px; }
-        .pmeta .tot { font-size: 26px; font-weight: 600; }
-        .pmeta .frac { font-size: 13px; color: var(--ink-4); }
-        .grid9 { display: grid; grid-template-columns: repeat(9, 1fr); gap: 6px; }
-        .htile { background: var(--tile); border-radius: 8px; padding: 5px 0 6px; text-align: center; cursor: pointer; }
-        .htile .hn { font-size: 11px; color: var(--ink-4); line-height: 1.3; }
-        .htile .hv { font-size: 15px; font-weight: 600; }
+        .pmeta .tot { font-size: 24px; font-weight: bold; }
+        .pmeta .frac { font-size: 13px; color: #444; }
+        .grid9 { display: grid; grid-template-columns: repeat(9, 1fr); gap: 3px; }
+        .htile { background: #eeeeee; border: 1px solid #000000; padding: 4px 0 5px; text-align: center; cursor: pointer; }
+        .htile .hn { font-size: 11px; color: #444; line-height: 1.3; }
+        .htile .hv { font-size: 15px; font-weight: bold; }
 
         /* --- Stand blocks --- */
         .stand { display: flex; gap: 10px; }
-        .sblock { flex: 1; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; text-align: center; }
-        .sblock .nm { font-size: 14px; font-weight: 600; margin-bottom: 2px; }
-        .sblock .bt { font-size: 30px; font-weight: 600; }
-        .sblock .av { font-size: 12px; color: var(--ink-3); margin-top: 2px; }
+        .sblock { flex: 1; background: #ffffff; border: 2px solid #000000; padding: 12px; text-align: center; }
+        .sblock .nm { font-size: 14px; font-weight: bold; margin-bottom: 2px; }
+        .sblock .bt { font-size: 28px; font-weight: bold; }
+        .sblock .av { font-size: 12px; color: #444; margin-top: 2px; }
 
         .spacer { flex: 1 1 auto; min-height: 14px; }
-        .btn { border: none; border-radius: 14px; font-size: 16px; font-weight: 600; cursor: pointer; height: 52px;
-            display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; }
-        .btn svg { width: 18px; height: 18px; }
-        .btn-green { background: var(--green); color: #fff; }
-        .btn-ghost { background: var(--card); border: 1px solid var(--line); color: var(--ink-2); }
-        .btn-text { background: transparent; color: var(--ink-3); font-weight: 400; font-size: 14px; height: 46px; }
+        .btn { font-family: inherit; border: 2px solid #000000; background: #dddddd; color: #0000ee; text-decoration: underline;
+            font-size: 17px; cursor: pointer; height: 50px; display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; }
+        .btn svg { display: none; }
+        .btn-green { background: #dddddd; }
+        .btn-ghost { background: #f2f2f2; }
+        .btn-text { background: transparent; border: none; color: #0000ee; font-size: 14px; height: 40px; text-decoration: underline; }
 
         /* --- Detail view --- */
-        /* Kopfzeile: Name links, BAHN-Navigation mittig hochgezogen, Gesamt rechts (eine Zeile) */
-        /* 3-Spalten-Grid: mittlere (auto) Spalte ist immer bildschirm-mittig -> BAHN echt zentriert */
         .dhead { display: grid; grid-template-columns: 1fr auto 1fr; align-items: start; gap: 6px; margin-bottom: 10px; }
         .dhead-id { display: flex; align-items: center; gap: 9px; min-width: 0; padding-top: 8px; }
-        .dhead .pname { font-size: 21px; }
+        .dhead .pname { font-size: 20px; }
         .dhead .gesamt { justify-self: end; text-align: right; min-width: 0; padding-top: 8px; }
-        .dhead .gesamt .lbl { font-size: 11px; color: var(--ink-4); }
-        .dhead .gesamt .val { font-size: 20px; font-weight: 600; }
+        .dhead .gesamt .lbl { font-size: 11px; color: #444; }
+        .dhead .gesamt .val { font-size: 20px; font-weight: bold; }
 
         .holenav { display: flex; align-items: center; gap: 6px; justify-self: center; }
-        .navbtn { width: 44px; height: 44px; border-radius: 13px; background: var(--card); border: 1px solid var(--line);
-            display: flex; align-items: center; justify-content: center; cursor: pointer; }
-        .navbtn svg { width: 22px; height: 22px; }
-        .navbtn.off { opacity: 0.4; pointer-events: none; }
+        .navbtn { width: 44px; height: 44px; background: #dddddd; border: 2px solid #000000;
+            display: flex; align-items: center; justify-content: center; cursor: pointer; font-weight: bold; }
+        .navbtn svg { width: 20px; height: 20px; }
+        .navbtn.off { opacity: 0.35; pointer-events: none; }
         .holenum { text-align: center; }
-        .holenum .k { font-size: 12px; letter-spacing: 2px; color: var(--ink-3); }
-        .holenum .n { font-size: 48px; font-weight: 600; line-height: 1.05; }
-        .holenum .v { font-size: 13px; color: var(--ink-3); }
+        .holenum .k { font-size: 12px; letter-spacing: 1px; color: #444; }
+        .holenum .n { font-size: 44px; font-weight: bold; line-height: 1.05; }
+        .holenum .v { font-size: 13px; color: #444; }
 
-        .dcard { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 16px; flex: 1 1 auto; display: flex; flex-direction: column; }
-        .caption { text-align: center; font-size: 13px; color: var(--ink-3); margin-bottom: 6px; }
-        .stepper { display: flex; align-items: center; justify-content: center; gap: 18px; margin-bottom: 18px; }
-        .step { width: 58px; height: 58px; border-radius: 16px; font-size: 28px; display: flex; align-items: center; justify-content: center; cursor: pointer; user-select: none; }
-        .step-minus { background: #f2f3ee; border: 1px solid var(--line); color: var(--ink-2); }
-        .step-plus { background: #e7f6ec; border: 1px solid #b9e3c6; color: var(--green); }
-        .score-big { font-size: 42px; font-weight: 600; min-width: 50px; text-align: center; }
+        .dcard { background: #ffffff; border: 2px solid #000000; padding: 16px; flex: 1 1 auto; display: flex; flex-direction: column; }
+        .caption { text-align: center; font-size: 13px; color: #444; margin-bottom: 8px; }
+        .stepper { display: flex; align-items: center; justify-content: center; gap: 18px; margin-bottom: 8px; }
+        .step { width: 58px; height: 58px; border: 2px solid #000000; background: #dddddd; font-size: 30px; font-weight: bold;
+            display: flex; align-items: center; justify-content: center; cursor: pointer; user-select: none; }
+        .score-big { font-size: 44px; font-weight: bold; min-width: 50px; text-align: center; }
 
-        .field-label { font-size: 12px; letter-spacing: 1px; color: var(--ink-4); margin-bottom: 7px; }
-        .ball-row, .note-row { display: flex; align-items: center; gap: 11px; background: #f7f8f4; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; cursor: pointer; }
-        .note-row { align-items: flex-start; cursor: pointer; }
-        .ball-name { flex: 1; font-size: 15px; font-weight: 600; }
-        .ball-name.empty { color: var(--ink-4); font-weight: 400; }
-        .balltile { width: 40px; height: 40px; border-radius: 10px; background: #eef0ea; display: flex; align-items: center; justify-content: center; flex: 0 0 auto; overflow: hidden; }
-        .balltile img { width: 100%; height: 100%; object-fit: cover; }
-        .balldot { border-radius: 50%; position: relative; }
-        .balldot .hl { position: absolute; border-radius: 50%; background: rgba(255,255,255,0.65); }
-        .alt-row { display: flex; align-items: center; gap: 8px; color: var(--green); font-size: 14px; padding: 4px 4px; cursor: pointer; }
-        .alt-row svg { width: 16px; height: 16px; }
-        .note-txt { flex: 1; font-size: 14px; color: var(--ink-2); }
-        .note-txt.empty { color: var(--ink-4); }
-        .note-row svg { width: 17px; height: 17px; color: var(--ink-4); margin-top: 1px; }
-        .icon-pencil { width: 17px; height: 17px; color: var(--ink-4); flex: 0 0 auto; }
-
-        /* --- Bahn-Statistik (pro Anlage, pro Spieler) --- */
-        .tstats-wrap { margin-top: auto; padding-top: 12px; }
-        .tstats-lbl { font-size: 11px; letter-spacing: 1px; color: var(--ink-4); margin-bottom: 7px; display: flex; align-items: center; gap: 5px; }
-        .tstats-lbl svg { width: 13px; height: 13px; }
-        .tstats { display: flex; align-items: baseline; gap: 20px; }
-        .tstat { display: flex; align-items: baseline; gap: 6px; }
-        .tstat .tk { font-size: 11px; letter-spacing: .5px; color: var(--ink-4); text-transform: uppercase; }
-        .tstat .tv { font-size: 20px; font-weight: 600; line-height: 1; }
-        .tstats-empty { font-size: 12px; color: var(--ink-4); }
-
-        .holebar { display: flex; gap: 3px; margin-bottom: 6px; }
-        .hseg { flex: 1; border-radius: 3px; cursor: pointer; align-self: center; }
-        .bar-legend { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: var(--ink-3); }
+        .holebar { display: flex; gap: 2px; margin-bottom: 6px; }
+        .hseg { flex: 1; cursor: pointer; align-self: center; border: 1px solid #000; }
+        .bar-legend { display: flex; align-items: center; justify-content: space-between; font-size: 12px; color: #444; }
 
         /* --- Winner --- */
         .winner-wrap { flex: 1 1 auto; display: flex; flex-direction: column; justify-content: center; }
-        .winner-card { border-radius: 20px; padding: 30px 20px; text-align: center; position: relative; margin-bottom: 20px; }
-        .winner-card .crown { position: absolute; top: 16px; right: 20px; width: 30px; height: 30px; }
-        .winner-card .lead-lbl { display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 17px; font-weight: 600; margin-bottom: 10px; }
-        .winner-card .lead-lbl svg { width: 20px; height: 20px; }
-        .winner-card .wn { font-size: 34px; font-weight: 600; margin-bottom: 4px; }
-        .winner-card .ws { font-size: 16px; color: var(--ink-2); }
+        .winner-card { border: 3px double #000000; background: #ffffcc; padding: 28px 20px; text-align: center; position: relative; margin-bottom: 20px; }
+        .winner-card .crown { display: none; }
+        .winner-card .lead-lbl { font-size: 16px; font-weight: bold; text-transform: uppercase; margin-bottom: 10px; }
+        .winner-card .lead-lbl svg { display: none; }
+        .winner-card .wn { font-size: 32px; font-weight: bold; margin-bottom: 4px; }
+        .winner-card .ws { font-size: 16px; color: #333; }
 
-        /* --- Ball sheet --- */
-        .sheet-overlay { position: fixed; inset: 0; background: rgba(20,25,20,0.4); display: flex; align-items: flex-end; z-index: 40; opacity: 0; pointer-events: none; transition: opacity .18s; }
-        .sheet-overlay.show { opacity: 1; pointer-events: auto; }
-        .sheet { width: 100%; max-width: 480px; margin: 0 auto; background: var(--card); border-radius: 22px 22px 0 0; padding: 18px 18px 24px; max-height: 88vh; overflow-y: auto; transform: translateY(100%); transition: transform .22s; }
-        .sheet-overlay.show .sheet { transform: translateY(0); }
-        .sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
-        .sheet-title { font-size: 18px; font-weight: 600; }
-        .sheet-x { width: 30px; height: 30px; display: flex; align-items: center; justify-content: center; color: var(--ink-3); cursor: pointer; }
-        .ball-chips { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 16px; }
-        .chip { display: flex; align-items: center; gap: 9px; background: #f7f8f4; border: 1px solid var(--line); border-radius: 12px; padding: 9px 11px; cursor: pointer; }
-        .chip.sel { border-color: var(--green); background: #eaf6ee; }
-        .chip .cn { flex: 1; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-        .new-ball-in { width: 100%; height: 42px; border: 1px solid var(--line); border-radius: 12px; padding: 0 12px; font-size: 15px; margin-bottom: 10px; }
-        .swatches { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
-        .swatch { width: 30px; height: 30px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; }
-        .swatch.sel { border-color: var(--ink-3); }
-        .note-area { width: 100%; min-height: 72px; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; font-size: 14px; font-family: inherit; resize: vertical; margin-bottom: 16px; }
-        .sheet-actions { display: flex; gap: 10px; }
-        .sheet-actions .btn { height: 48px; font-size: 15px; }
+        /* Ball-Sheet ist im Minimal-Modus deaktiviert -> nie anzeigen */
+        .sheet-overlay { display: none !important; }
 
         /* --- Inline-Editor Popup (History-Edit) --- */
-        .mini-overlay { position: fixed; inset: 0; background: rgba(20,25,20,0.4); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 20px; }
-        .mini-card { background: var(--card); border-radius: 20px; padding: 20px 20px 18px; width: 270px; max-width: 84vw; text-align: center; box-shadow: 0 12px 44px rgba(0,0,0,.2); }
-        .mini-title { font-size: 15px; font-weight: 600; margin-bottom: 16px; }
+        .mini-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 20px; }
+        .mini-card { background: #ffffff; border: 2px solid #000000; padding: 18px; width: 270px; max-width: 84vw; text-align: center; }
+        .mini-title { font-size: 15px; font-weight: bold; margin-bottom: 16px; }
         .mini-card .stepper { margin-bottom: 16px; }
-        .mini-card .btn { height: 46px; }
+        .mini-card .btn { height: 44px; }
 
-        .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%) translateY(20px); background: var(--ink);
-            color: #fff; font-size: 14px; padding: 9px 16px; border-radius: 20px; opacity: 0; transition: all .2s; z-index: 60; pointer-events: none; }
-        .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+        .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #000000;
+            color: #fff; font-size: 14px; padding: 8px 14px; border: 1px solid #000; opacity: 0; z-index: 60; pointer-events: none; }
+        .toast.show { opacity: 1; }
     </style>
 </head>
 <body>
@@ -206,11 +143,12 @@
     // ==========================================================
     // Helpers
     // ==========================================================
+    // Minimal-Modus: keine Spielerfarben mehr -> alles neutral schwarz/grau.
     const PALETTE = [
-        { main: '#2E86C1', tint: '#dbeefb', lite: '#a9d5f0' },
-        { main: '#e0672e', tint: '#fbe7da', lite: '#f2c4a6' },
-        { main: '#2563eb', tint: '#dbe7fb', lite: '#a9c6f4' },
-        { main: '#0d9488', tint: '#d3f0eb', lite: '#8fd7cd' }
+        { main: '#000000', tint: '#ffffcc', lite: '#cccccc' },
+        { main: '#000000', tint: '#ffffcc', lite: '#cccccc' },
+        { main: '#000000', tint: '#ffffcc', lite: '#cccccc' },
+        { main: '#000000', tint: '#ffffcc', lite: '#cccccc' }
     ];
     const COLOR_SWATCHES = ['#ffffff','#111827','#6b7280','#92400e','#dc2626','#f97316','#eab308','#22c55e','#10b981','#06b6d4','#2563eb','#ec4899'];
 
@@ -227,13 +165,8 @@
 
     // Avatar: bekanntes Profil (Umpa/Lumpa) -> Foto, sonst farbiges Initial. Fällt bei Ladefehler aufs Initial zurück.
     function avatarFile(name) { const n = (name || '').trim().toLowerCase(); return (n === 'umpa' || n === 'lumpa') ? '/static/avatars/' + n + '.png' : null; }
-    function avatarHTML(name, c) {
-        const initial = esc((name || '').charAt(0).toUpperCase());
-        const style = 'background:' + c.tint + ';color:' + c.main + ';';
-        const f = avatarFile(name);
-        if (f) return '<div class="avatar" style="' + style + '"><img src="' + f + '" alt="" onerror="this.parentNode.textContent=\'' + initial + '\'"></div>';
-        return '<div class="avatar" style="' + style + '">' + initial + '</div>';
-    }
+    // Minimal-Modus: keine Avatare mehr.
+    function avatarHTML(name, c) { return ''; }
 
     function leaderId() {
         const active = PLAYERS.filter(p => playedOf(p.id) > 0);
@@ -341,9 +274,9 @@
         app.innerHTML =
             '<div style="display:flex; align-items:center; gap:12px; margin-bottom:14px;">'
             + '<div id="homeBack" style="width:40px;height:40px;border-radius:12px;background:#fff;border:1px solid #e6e7e1;display:flex;align-items:center;justify-content:center;cursor:pointer;flex:0 0 auto;"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></div>'
-            + '<div style="flex:1;"><div class="loc">' + IC.pin + '<span>' + esc(PLACE_NAME) + '</span></div>'
-            + '<div style="font-size:13px;color:#8a8f88;">' + TRACK_COUNT + ' Bahnen · ' + esc(GAME_DATE) + '</div></div>'
-            + (!GAME_FINISHED ? '<div id="shareBtn" class="pill-btn" style="flex:0 0 auto;"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>Teilen</div>' : '')
+            + '<div style="flex:1;"><div style="font-weight:bold;font-size:18px;">Spiel vom ' + esc(GAME_DATE) + '</div>'
+            + '<div style="font-size:13px;color:#444;">' + TRACK_COUNT + ' Bahnen</div></div>'
+            + (!GAME_FINISHED ? '<div id="shareBtn" class="pill-btn" style="flex:0 0 auto;">Teilen</div>' : '')
             + '</div>'
             + '<div class="row-between" style="margin-bottom:10px;"><span class="section-label">SCORECARD</span>'
             + (FROM_HISTORY && state.editMode ? '<span style="font-size:12px;color:var(--ink-3);">Kachel antippen zum Ändern</span>' : '') + '</div>'
@@ -434,39 +367,23 @@
             seg += '<div class="hseg" data-jump="' + h + '" style="height:' + (cur ? 14 : 8) + 'px;background:' + bg + ';"></div>';
         }
 
-        const ballInner = ball
-            ? ballTileHTML(ball.color_hex, ball.image_filename) + '<span class="ball-name">' + esc(ball.label) + '</span>' + '<span class="icon-pencil">' + IC.pencil + '</span>'
-            : ballTileHTML(null, null) + '<span class="ball-name empty">Ball wählen</span>' + '<span class="icon-pencil">' + IC.pencil + '</span>';
-
-        const alt = altOf(name, hole);
-        const altBall = alt && alt.ball ? alt.ball : null;
-        const altRowHtml = altBall
-            ? '<div class="ball-row" id="altRow" style="margin-bottom:14px;">' + ballTileHTML(altBall.color_hex, altBall.image_filename) + '<span class="ball-name">' + esc(altBall.label) + '</span><span style="font-size:11px;color:var(--ink-4);letter-spacing:1px;margin-right:2px;">ALT</span><span class="icon-pencil">' + IC.pencil + '</span></div>'
-            : '<div class="alt-row" id="altRow" style="margin-bottom:14px;">' + IC.plus + '<span>Alternativ-Ball</span></div>';
-
         app.innerHTML =
             '<div class="row-between" style="margin-bottom:10px;">'
-            + '<div class="loc">' + IC.pin + '<span style="font-size:15px;">' + esc(PLACE_NAME) + '</span></div>'
-            + '<div class="pill-btn" id="backBtn">' + IC.grid + 'Übersicht</div></div>'
+            + '<span></span>'
+            + '<div class="pill-btn" id="backBtn">Übersicht</div></div>'
             + '<div class="dhead">'
-            + '<div class="dhead-id">' + avatarHTML(name, c) + '<div class="pname">' + esc(name) + '</div></div>'
+            + '<div class="dhead-id"><div class="pname">' + esc(name) + '</div></div>'
             + '<div class="holenav">'
             + '<div class="navbtn' + (hole <= 1 ? ' off' : '') + '" id="prevBtn">' + IC.left + '</div>'
             + '<div class="holenum"><div class="k">BAHN</div><div class="n">' + hole + '</div><div class="v">von ' + TRACK_COUNT + '</div></div>'
             + '<div class="navbtn' + (hole >= TRACK_COUNT ? ' off' : '') + '" id="nextBtn">' + IC.right + '</div></div>'
-            + '<div class="gesamt"><div class="lbl">Gesamt</div><div class="val" style="color:' + c.main + ';">' + totalOf(pid) + '</div></div>'
+            + '<div class="gesamt"><div class="lbl">Gesamt</div><div class="val">' + totalOf(pid) + '</div></div>'
             + '</div>'
             + '<div class="dcard">'
             + '<div class="caption">Schläge auf Bahn ' + hole + '</div>'
             + '<div class="stepper"><div class="step step-minus" id="minus">−</div>'
             + '<div class="score-big">' + (sc > 0 ? sc : '–') + '</div>'
             + '<div class="step step-plus" id="plus">+</div></div>'
-            + '<div class="field-label">BALL FÜR DIESE BAHN</div>'
-            + '<div class="ball-row" id="ballRow" style="margin-bottom:8px;">' + ballInner + '</div>'
-            + altRowHtml
-            + '<div class="field-label">NOTIZ</div>'
-            + '<div class="note-row" id="noteRow">' + IC.note + '<span class="note-txt' + (note ? '' : ' empty') + '">' + (note ? esc(note) : 'Notiz hinzufügen …') + '</span></div>'
-            + (GAME_PLACE_ID ? trackStatsHTML(name, hole) : '')
             + '</div>'
             + '<div style="margin-top:14px;"><div class="holebar">' + seg + '</div>'
             + '<div class="bar-legend"><span>Bahn ' + hole + ' · antippen</span><span>' + playedOf(pid) + ' / ' + TRACK_COUNT + '</span><span>Bahn ' + TRACK_COUNT + '</span></div></div>'
@@ -480,9 +397,6 @@
         document.getElementById('weiterBtn').addEventListener('click', () => { if (hole < TRACK_COUNT) { state.hole++; render(); } else { state.view = 'main'; render(); } });
         document.getElementById('minus').addEventListener('click', () => changeScore(pid, hole, -1));
         document.getElementById('plus').addEventListener('click', () => changeScore(pid, hole, +1));
-        document.getElementById('ballRow').addEventListener('click', () => openBallSheet(name, hole, 0));
-        document.getElementById('noteRow').addEventListener('click', () => openBallSheet(name, hole, 0));
-        document.getElementById('altRow').addEventListener('click', () => openBallSheet(name, hole, 1));
         app.querySelectorAll('[data-jump]').forEach(el => {
             el.addEventListener('click', () => { state.hole = parseInt(el.dataset.jump); render(); });
         });
