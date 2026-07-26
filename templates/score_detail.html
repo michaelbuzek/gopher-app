@@ -494,7 +494,7 @@
         if (v === 0) delete SCORES[pid + '-' + hole];
         else SCORES[pid + '-' + hole] = v;
         render();
-        if (!FROM_HISTORY) saveScore(pid, hole, v);  // im History-Modus erst bei "Speichern"
+        if (!FROM_HISTORY) scheduleSave(pid, hole);  // im History-Modus erst bei "Speichern"
     }
 
     async function saveHistoryEdits() {
@@ -520,7 +520,17 @@
         } catch (e) { console.error('saveHistoryEdits', e); toast('⚠️ Nicht gespeichert'); }
     }
 
-    async function saveScore(pid, track, value) {
+    // --- Robustes Speichern: pro Bahn entprellt + serialisiert ---
+    // Bugfix 2026-07: Vorher feuerte jeder +/- sofort einen fire-and-forget-Request. Bei schnellem
+    // Tippen kamen die parallelen Requests in FALSCHER Reihenfolge am Server an -> die Bahn blieb auf
+    // einem zu tiefen Zwischenwert hängen (typisch: 1). Fix: pro Bahn 250ms entprellen (nur Endwert
+    // geht raus) UND eine Promise-Kette (Requests derselben Bahn laufen streng nacheinander -> der
+    // zuletzt getippte Wert gewinnt immer). Es werden nur selbst getippte Bahnen gespeichert
+    // -> Multi-Device-sicher (kein Überschreiben der Werte vom anderen Handy).
+    const _saveTimers = {};   // key -> setTimeout id (Debounce)
+    const _saveChain = {};    // key -> Promise (Serialisierung pro Bahn)
+
+    async function _doSave(pid, track, value) {
         try {
             const res = await fetch('/update_score', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -528,17 +538,40 @@
             });
             if (!res.ok) throw new Error('HTTP ' + res.status);
             const data = await res.json();
-            if (data.status === 'success') toast('Gespeichert');
-            else throw new Error(data.message || 'Fehler');
+            if (data.status !== 'success') throw new Error(data.message || 'Fehler');
         } catch (e) {
             console.error('saveScore', e);
             toast('⚠️ Nicht gespeichert');
         }
     }
+    function _enqueueSave(pid, track) {
+        const key = pid + '-' + track;
+        const value = scoreOf(pid, track);          // immer den AKTUELLEN Wert senden
+        const prev = _saveChain[key] || Promise.resolve();
+        const next = prev.then(() => _doSave(pid, track, value));
+        _saveChain[key] = next;
+        return next;
+    }
+    function scheduleSave(pid, track) {
+        const key = pid + '-' + track;
+        if (_saveTimers[key]) clearTimeout(_saveTimers[key]);
+        _saveTimers[key] = setTimeout(() => { delete _saveTimers[key]; _enqueueSave(pid, track); }, 250);
+    }
+    // Offene Debounces sofort feuern + auf alle laufenden Speicherungen warten.
+    // Aufgerufen vor "Spiel beenden" und beim Schliessen/Wegwischen der App.
+    function flushSaves() {
+        Object.keys(_saveTimers).forEach(key => {
+            clearTimeout(_saveTimers[key]); delete _saveTimers[key];
+            const [pid, track] = key.split('-').map(Number);
+            _enqueueSave(pid, track);
+        });
+        return Promise.all(Object.values(_saveChain));
+    }
 
     // "Spiel beenden" (nur Hauptansicht): Runde als fertig markieren, dann Gewinner-Screen
     async function finishGame() {
         try {
+            await flushSaves();  // ALLE Schläge sicher persistieren, BEVOR beendet wird
             const res = await fetch('/finish_game/' + GAME_ID, { method: 'POST' });
             const d = await res.json();
             if (d.status !== 'success') throw new Error(d.message || 'Fehler');
@@ -688,6 +721,12 @@
         toastTimer = setTimeout(() => t.classList.remove('show'), 1400);
     }
     document.getElementById('sheetOverlay').addEventListener('click', e => { if (e.target.id === 'sheetOverlay') closeSheet(); });
+
+    // Sicherheit: beim Wegwischen/Schliessen/Backgrounden der App noch offene Speicherungen rausschreiben
+    if (!FROM_HISTORY) {
+        window.addEventListener('pagehide', flushSaves);
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushSaves(); });
+    }
 
     render();
     </script>
