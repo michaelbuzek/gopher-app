@@ -2,63 +2,85 @@
 <html lang="de">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>History</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <title>🏌️ History</title>
     <style>
-        body { font-family: "Times New Roman", Times, serif; background:#ffffff; color:#000000; margin:0; padding:16px; font-size:16px; }
-        .wrap { max-width:480px; margin:0 auto; }
-        .back { color:#0000ee; font-size:14px; }
-        h1 { font-size:26px; margin:8px 0 4px; }
-        .sub { font-size:13px; color:#444; margin-bottom:16px; }
-        .gcard { border:2px solid #000000; padding:10px 12px; margin-bottom:12px; }
-        .gcard a.open { color:#0000ee; font-size:18px; text-decoration:underline; }
-        .gmeta { font-size:13px; color:#444; margin:2px 0 8px; }
-        table { width:100%; border-collapse:collapse; }
-        td { padding:3px 0; font-size:17px; }
-        td.tot { text-align:right; font-weight:bold; }
-        tr.win td { background:#ffffcc; }
-        tr.win td:first-child::before { content:"\2605 "; }
-        .del { font-size:13px; margin-top:6px; }
-        .del a { color:#0000ee; cursor:pointer; }
-        .empty { border:2px solid #000; padding:16px; color:#444; }
+        * { box-sizing: border-box; }
+        :root { --bg: #FAFAF7; --card:#fff; --line:#e6e7e1; --tile:#edefe8; --ink: #222222; --ink-2:#5b5f58; --ink-3:#8a8f88; --ink-4:#a0a49d; --muted:#c2c6bf; --green: #21B458; }
+        html, body { margin:0; padding:0; background:var(--bg); color:var(--ink); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; -webkit-font-smoothing:antialiased; }
+        .wrap { max-width:480px; margin:0 auto; padding:18px 18px 40px; }
+        .head { display:flex; align-items:center; gap:12px; margin-bottom:6px; }
+        .back { width:40px; height:40px; border-radius:12px; background:var(--card); border:1px solid var(--line); display:flex; align-items:center; justify-content:center; cursor:pointer; }
+        .back svg { width:20px; height:20px; }
+        .head .t { font-size:21px; font-weight:600; }
+        .sub { font-size:13px; color:var(--ink-3); margin:0 0 16px 2px; }
+        .gcard { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:15px; margin-bottom:12px; cursor:pointer; }
+        .gtop { display:flex; align-items:flex-start; gap:10px; margin-bottom:12px; }
+        .gplace { display:flex; align-items:center; gap:6px; font-size:17px; font-weight:600; }
+        .gplace svg { width:17px; height:17px; color:var(--green); flex:0 0 auto; }
+        .gmeta { font-size:13px; color:var(--ink-3); margin-top:2px; }
+        .gdel { margin-left:auto; width:34px; height:34px; border-radius:10px; border:none; background:transparent; color:var(--muted); cursor:pointer; display:flex; align-items:center; justify-content:center; flex:0 0 auto; }
+        .gdel svg { width:18px; height:18px; }
+        .gdel:hover { background:#fdecea; color:#c0392b; }
+        .grows { display:flex; flex-direction:column; gap:2px; }
+        .grow { display:flex; align-items:center; padding:7px 10px; border-radius:10px; }
+        .grow.win { background:#eef7f0; }
+        .gnm { flex:1; font-size:15px; display:flex; align-items:center; gap:6px; }
+        .grow.win .gnm { font-weight:600; color:var(--green); }
+        .gnm svg { width:15px; height:15px; }
+        .gtot { font-size:16px; font-weight:600; }
+        .grow.win .gtot { color:var(--green); }
+        .empty { text-align:center; color:var(--ink-4); font-size:14px; padding:44px 12px; line-height:1.6; }
+        .toast { position:fixed; bottom:22px; left:50%; transform:translateX(-50%) translateY(20px); background:var(--ink); color:#fff; font-size:14px; padding:9px 16px; border-radius:20px; opacity:0; transition:all .2s; z-index:60; pointer-events:none; }
+        .toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
     </style>
 </head>
 <body>
     <div class="wrap">
-        <a href="/" class="back">&laquo; zurück</a>
-        <h1>History</h1>
+        <div class="head">
+            <div class="back" onclick="location.href='/'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg></div>
+            <div class="t">History</div>
+        </div>
         <div class="sub">{{ games_data|length }} {{ 'Spiel' if games_data|length == 1 else 'Spiele' }}</div>
 
         {% for g in games_data %}
             {% set ns = namespace(win=None, min=999999) %}
             {% for p in g.players %}{% if p.total and p.total > 0 and p.total < ns.min %}{% set ns.min = p.total %}{% set ns.win = loop.index0 %}{% endif %}{% endfor %}
-            <div class="gcard">
-                <a class="open" href="/score/{{ g.id }}?from=history">&raquo; Spiel vom {{ g.date }}</a>
-                <div class="gmeta">{{ g.track_count }} Bahnen</div>
-                <table>
+            <div class="gcard" onclick="location.href='/score/{{ g.id }}?from=history'">
+                <div class="gtop">
+                    <div>
+                        <div class="gplace"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8c0 4.5-6 10-6 10S6 12.5 6 8a6 6 0 0 1 12 0Z"/><circle cx="12" cy="8" r="2"/></svg>{{ g.place }}</div>
+                        <div class="gmeta">{{ g.date }} · {{ g.track_count }} Bahnen</div>
+                    </div>
+                    <button class="gdel" onclick="event.stopPropagation(); delGame({{ g.id }}, this)" title="Löschen"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m3 0v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/></svg></button>
+                </div>
+                <div class="grows">
                     {% for p in g.players %}
-                    <tr class="{% if ns.win is not none and loop.index0 == ns.win %}win{% endif %}">
-                        <td>{{ p.name }}</td>
-                        <td class="tot">{{ p.total if p.total and p.total > 0 else '–' }}</td>
-                    </tr>
+                    <div class="grow {% if ns.win is not none and loop.index0 == ns.win %}win{% endif %}">
+                        <span class="gnm">{% if ns.win is not none and loop.index0 == ns.win %}<svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 8l4 4 5-7 5 7 4-4-2 12H5L3 8Z"/></svg>{% endif %}{{ p.name }}</span>
+                        <span class="gtot">{{ p.total if p.total and p.total > 0 else '–' }}</span>
+                    </div>
                     {% endfor %}
-                </table>
-                <div class="del"><a onclick="delGame({{ g.id }}, this)">[löschen]</a></div>
+                </div>
             </div>
         {% else %}
-            <div class="empty">Noch keine Spiele gespielt. Starte über „Neues Spiel".</div>
+            <div class="empty">Noch keine Spiele gespielt.<br>Starte über „Neues Spiel" auf der Startseite.</div>
         {% endfor %}
     </div>
+    <div id="toast" class="toast"></div>
 
     <script>
-    async function delGame(id, el){
+    function toast(msg){ var t=document.getElementById('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(window._tt); window._tt=setTimeout(function(){t.classList.remove('show');},1500); }
+    async function delGame(id, btn){
         if(!confirm('Dieses Spiel wirklich löschen?')) return;
         try {
             var res = await fetch('/delete_game/'+id, { method:'POST' });
             var data = await res.json();
             if(data.status!=='success') throw new Error(data.message||'Fehler');
-            var card = el.closest('.gcard'); if(card) card.remove();
-        } catch(e){ console.error(e); alert('Nicht gelöscht.'); }
+            var card = btn.closest('.gcard'); if(card) card.remove();
+            toast('Spiel gelöscht');
+        } catch(e){ console.error(e); toast('⚠️ Nicht gelöscht'); }
     }
     </script>
 </body>
