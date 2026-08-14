@@ -6,18 +6,13 @@
     <title>render.com - offline</title>
     <style>
         * { box-sizing: border-box; }
-        html, body { margin: 0; padding: 0; height: 100%; background: #000; }
+        html, body { margin: 0; padding: 0; height: 100%; background: #ffffff; }
         body { min-height: 100vh; min-height: 100svh; display: flex; align-items: center; justify-content: center; padding: 24px;
             font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "DejaVu Sans Mono", monospace; }
-        .term { color: #00ff66; font-size: clamp(16px, 4.5vw, 26px); line-height: 1.5; letter-spacing: .5px;
-            text-shadow: 0 0 6px rgba(0,255,102,0.45); white-space: nowrap; }
-        .prompt { color: #33ff88; opacity: .8; }
-        .cursor { display: inline-block; width: 0.62em; height: 1.15em; background: #00ff66; margin-left: 4px;
-            vertical-align: -0.2em; animation: blink 1s steps(1) infinite; }
-        @keyframes blink { 50% { opacity: 0; } }
+        .term { color: #000000; font-size: clamp(16px, 4.5vw, 26px); line-height: 1.5; }
     </style>
 </head>
 <body>
-    <div class="term"><span class="prompt">$</span> render.com - offline bitte ?<span class="cursor"></span></div>
+    <div class="term">render.com - offline</div>
 </body>
 </html>
