@@ -73,21 +73,6 @@ def log_action(action, details=""):
     env_prefix = "🔧 DEV" if is_development() else "🛡️ PROD"
     logger.info(f"{env_prefix}: {action} {details}")
 
-# ==============================================================
-# OFFLINE-SCHALTER (bewusst gesetzt): Gopher zeigt für ALLE Seiten
-# die Offline-Seite (templates/offline.html). Ausgenommen bleiben nur
-# /static (damit das Bild lädt) und /health (Render-Healthcheck).
-# WIEDER ONLINE: einfach diesen before_request-Block entfernen
-# (bzw. den Offline-Commit reverten) und neu deployen.
-# ==============================================================
-@app.before_request
-def gopher_offline_gate():
-    if request.endpoint == 'static':
-        return None
-    if request.path == '/health':
-        return None
-    return render_template('offline.html')
-
 # ------------------------------
 # Database Models
 # ------------------------------
