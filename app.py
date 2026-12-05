@@ -1,4 +1,5 @@
-from flask import Flask, render_template, request, jsonify, redirect, url_for
+from flask import Flask, render_template, request, jsonify, redirect, url_for, abort
+from werkzeug.exceptions import HTTPException
 from flask_sqlalchemy import SQLAlchemy
 from flask_migrate import Migrate
 from sqlalchemy import text, func
@@ -6,6 +7,8 @@ import json
 import os
 import hmac
 import hashlib
+import re
+import secrets
 import time
 import logging
 import glob
@@ -49,8 +52,12 @@ app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {
     'max_overflow': 0,      # Render.com optimization
 }
 
-# Secret key for sessions
-app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY', 'gopher-dev-key-12345')
+# Gopher nutzt keine Flask-Sessions. Ohne gesetzten Schlüssel gibt es einen
+# zufälligen pro Prozess statt eines bekannten Standardwerts.
+app.config['SECRET_KEY'] = os.environ.get('SECRET_KEY') or secrets.token_hex(32)
+
+# Grösste Anfrage: Ball-Fotos sind ~10 KB, 2 MB lassen viel Luft.
+app.config['MAX_CONTENT_LENGTH'] = 2 * 1024 * 1024
 
 db = SQLAlchemy(app)
 migrate = Migrate(app, db)
@@ -728,31 +735,38 @@ def health_check():
         # Check database connection
         db_status = check_database_connection()
         tables_exist = check_tables_exist() if db_status else False
-        
-        # Get basic stats
-        game_count = Game.query.count() if db_status and tables_exist else 0
-        place_count = Place.query.count() if db_status and tables_exist else 0
-        
+
+        # Öffentlich erreichbar (ohne Zugangscode): nur der Zustand, keine Zahlen.
         status = {
             'status': 'healthy' if (db_status and tables_exist) else 'unhealthy',
             'environment': get_environment(),
             'database': 'connected' if db_status else 'disconnected',
             'tables': 'exist' if tables_exist else 'missing',
-            'games_count': game_count,
-            'places_count': place_count,
-            'auto_init': 'enabled',
-            'timestamp': datetime.utcnow().isoformat()
         }
-        
         return jsonify(status), 200 if (db_status and tables_exist) else 503
-      
+
     except Exception as e:
         logger.error(f"❌ Health check failed: {str(e)}")
-        return jsonify({'status': 'error', 'message': str(e)}), 500
+        return jsonify({'status': 'error'}), 500
+
+
+@app.before_request
+def reject_oversized():
+    """Zu grosse Anfragen gar nicht erst an die Routen geben (die fangen sonst 413 als 500 ab)."""
+    limit = app.config.get('MAX_CONTENT_LENGTH')
+    if limit and request.content_length and request.content_length > limit:
+        abort(413)
+
+
+def development_only():
+    """Wartungs- und Debug-Routen gibt es auf Render nicht."""
+    if is_production():
+        abort(404)
 
 @app.route('/initdb')
 def initdb():
     """Manual database initialization - now mostly for debugging"""
+    development_only()
     try:
         if is_development():
             # Development: Allow optional reset
@@ -876,6 +890,7 @@ def force_reset_track_types():
 @app.route('/api/debug/track-icons')
 def debug_track_icons():
     """Debug endpoint to check track icon files vs database"""
+    development_only()
     try:
         # Get all PNG files in track-icons directory
         icon_files = []
@@ -929,6 +944,7 @@ def debug_track_icons():
 @app.route('/db-info')
 def db_info():
     """Database information and statistics"""
+    development_only()
     try:
         # Connection test
         db_connected = check_database_connection()
@@ -2218,6 +2234,11 @@ def internal_error(error):
 @app.errorhandler(Exception)
 def handle_exception(e):
     """Handle unexpected exceptions in production"""
+    if isinstance(e, HTTPException):
+        # 400, 405, 413 usw. bleiben, was sie sind, statt zu 500 zu werden.
+        if request.path.startswith('/api/'):
+            return jsonify({'status': 'error', 'message': e.name}), e.code
+        return e
     logger.error(f"❌ Unhandled exception: {str(e)}")
     
     if is_development():
@@ -2297,18 +2318,53 @@ def api_balls_list():
     return jsonify({'status': 'success', 'balls': [b.to_dict() for b in balls]})
 
 
+_HEX_COLOR = re.compile(r'^#[0-9a-fA-F]{6}$')
+_IMAGE_DATA = re.compile(r'^data:image/(jpeg|png|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$')
+
+
+def _ball_text(value, limit, field):
+    """Text auf Länge prüfen; None bleibt None."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ValueError(f'{field} muss Text sein')
+    value = value.strip()
+    if len(value) > limit:
+        raise ValueError(f'{field} ist zu lang (max. {limit} Zeichen)')
+    return value
+
+
+def _ball_color(value):
+    """Nur #rrggbb. Leer heisst keine Farbe."""
+    value = _ball_text(value, 7, 'color_hex')
+    if not value:
+        return None
+    if not _HEX_COLOR.match(value):
+        raise ValueError('color_hex muss die Form #rrggbb haben')
+    return value
+
+
+def _ball_image(value):
+    """Nur Bilder als data-URL, höchstens ~500 KB. Leer entfernt das Foto."""
+    if value is None or value == '':
+        return None
+    if not isinstance(value, str) or len(value) > 700_000 or not _IMAGE_DATA.match(value):
+        raise ValueError('image_data ist kein gültiges Bild')
+    return value
+
+
 @app.route('/api/balls', methods=['POST'])
 def api_balls_create():
     """Neuen Ball anlegen. Bei Duplikat (player_name+label) den existierenden zurückgeben."""
     try:
         data = request.get_json() or {}
-        player_name = (data.get('player_name') or '').strip()
-        label = (data.get('label') or '').strip()
-        color_hex = (data.get('color_hex') or '').strip() or None
-        image_data = data.get('image_data') or None
-        description = data.get('description')
+        player_name = _ball_text(data.get('player_name'), 100, 'player_name') or ''
+        label = _ball_text(data.get('label'), 100, 'label') or ''
+        color_hex = _ball_color(data.get('color_hex'))
+        image_data = _ball_image(data.get('image_data'))
+        description = _ball_text(data.get('description'), 2000, 'description')
         if description is not None:
-            description = description.strip() or None
+            description = description or None
 
         if not player_name or not label:
             return jsonify({'status': 'error', 'message': 'player_name und label required'}), 400
@@ -2331,6 +2387,9 @@ def api_balls_create():
         log_action(f"Ball created: {player_name} / {label}")
         return jsonify({'status': 'success', 'ball': ball.to_dict(), 'created': True})
 
+    except ValueError as e:
+        db.session.rollback()
+        return jsonify({'status': 'error', 'message': str(e)}), 400
     except Exception as e:
         db.session.rollback()
         logger.error(f"❌ api_balls_create error: {str(e)}")
@@ -2350,7 +2409,7 @@ def api_balls_update(ball_id):
         new_color = data.get('color_hex')
 
         if new_label is not None:
-            new_label = new_label.strip()
+            new_label = _ball_text(new_label, 100, 'label')
             if not new_label:
                 return jsonify({'status': 'error', 'message': 'label darf nicht leer sein'}), 400
             # Konflikt-Check: anderer Ball mit gleichem Label desselben Spielers?
@@ -2368,21 +2427,23 @@ def api_balls_update(ball_id):
             ball.label = new_label
 
         if new_color is not None:
-            new_color = new_color.strip() or None
-            ball.color_hex = new_color
+            ball.color_hex = _ball_color(new_color)
 
         new_image = data.get('image_data')
         if new_image is not None:
-            ball.image_data = new_image or None  # leerer String -> Foto entfernen
+            ball.image_data = _ball_image(new_image)  # leerer String -> Foto entfernen
 
         new_desc = data.get('description')
         if new_desc is not None:
-            ball.description = new_desc.strip() or None
+            ball.description = _ball_text(new_desc, 2000, 'description') or None
 
         db.session.commit()
         log_action(f"Ball {ball.id} aktualisiert: {ball.player_name} / {ball.label}")
         return jsonify({'status': 'success', 'ball': ball.to_dict()})
 
+    except ValueError as e:
+        db.session.rollback()
+        return jsonify({'status': 'error', 'message': str(e)}), 400
     except Exception as e:
         db.session.rollback()
         logger.error(f"❌ api_balls_update error: {str(e)}")
@@ -2426,9 +2487,9 @@ def api_track_choice_create():
         player_name = (data.get('player_name') or '').strip()
         ball_id = data.get('ball_id')
         ball_inline = data.get('ball')  # {label, color_hex} optional
-        note = data.get('note')
+        note = _ball_text(data.get('note'), 2000, 'note')
         if note is not None:
-            note = note.strip() or None
+            note = note or None
         try:
             slot = int(data.get('slot') or 0)
         except (TypeError, ValueError):
@@ -2443,9 +2504,9 @@ def api_track_choice_create():
             return jsonify({'status': 'error', 'message': 'place not found'}), 404
 
         # Inline-Ball anlegen oder existierenden nehmen
-        if not ball_id and ball_inline:
-            label = (ball_inline.get('label') or '').strip()
-            color_hex = (ball_inline.get('color_hex') or '').strip() or None
+        if not ball_id and isinstance(ball_inline, dict):
+            label = _ball_text(ball_inline.get('label'), 100, 'label') or ''
+            color_hex = _ball_color(ball_inline.get('color_hex'))
             if label:
                 existing = PlayerBall.query.filter_by(player_name=player_name, label=label).first()
                 if existing:
@@ -2474,6 +2535,9 @@ def api_track_choice_create():
         log_action(f"TrackChoice: {player_name} @ place={place_id} bahn={track_number}")
         return jsonify({'status': 'success', 'choice': choice.to_dict()})
 
+    except ValueError as e:
+        db.session.rollback()
+        return jsonify({'status': 'error', 'message': str(e)}), 400
     except Exception as e:
         db.session.rollback()
         logger.error(f"❌ api_track_choice_create error: {str(e)}")

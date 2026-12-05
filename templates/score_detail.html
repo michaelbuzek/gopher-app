@@ -291,7 +291,7 @@
     function ballTileHTML(ball) {
         if (ball && ball.image_data) return '<div class="balltile"><img src="' + esc(ball.image_data) + '" alt=""></div>';
         if (ball && ball.image_filename) return '<div class="balltile"><img src="/static/ball-images/' + esc(ball.image_filename) + '" alt="" onerror="this.parentNode.innerHTML=\'\'"></div>';
-        const c = (ball && ball.color_hex) || '#d7d9d2';
+        const c = ball && /^#[0-9a-f]{6}$/i.test(ball.color_hex || '') ? ball.color_hex : '#d7d9d2';
         return '<div class="balltile"><div class="balldot" style="width:28px;height:28px;background:' + c + ';">'
             + '<div class="hl" style="top:5px;left:6px;width:6px;height:6px;"></div></div></div>';
     }

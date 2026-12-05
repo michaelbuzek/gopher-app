@@ -68,8 +68,8 @@
     function pin(){ return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8c0 4.5-6 10-6 10S6 12.5 6 8a6 6 0 0 1 12 0Z"/><circle cx="12" cy="8" r="2"/></svg>'; }
     function check(){ return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>'; }
     function ballVisual(b){
-        if (b.image_data) return '<div class="thumb"><img src="'+b.image_data+'" alt=""></div>';
-        var c = b.color_hex || '#d7d9d2';
+        if (b.image_data) return '<div class="thumb"><img src="'+esc(b.image_data)+'" alt=""></div>';
+        var c = /^#[0-9a-f]{6}$/i.test(b.color_hex||'') ? b.color_hex : '#d7d9d2';
         return '<div class="thumb" style="background:transparent;"><div class="dot" style="background:'+c+';"><span class="hl"></span></div></div>';
     }
 

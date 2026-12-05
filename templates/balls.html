@@ -87,9 +87,10 @@
     function tint(hex){ var h=(hex||'').replace('#',''); if(h.length<6) return '#eef0ea'; var r=parseInt(h.substr(0,2),16),g=parseInt(h.substr(2,2),16),b=parseInt(h.substr(4,2),16),m=function(x){return Math.round(255-(255-x)*0.16);}; return 'rgb('+m(r)+','+m(g)+','+m(b)+')'; }
     function toast(msg){ var t=document.getElementById('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(window._tt); window._tt=setTimeout(function(){t.classList.remove('show');},1500); }
 
+    function hexOr(c,d){ return /^#[0-9a-f]{6}$/i.test(c||'') ? c : d; }
     function ballVisual(b, size){
-        if (b && b.image_data) return '<div class="thumb" style="width:'+size+'px;height:'+size+'px;"><img src="'+b.image_data+'" alt=""></div>';
-        var c = (b && b.color_hex) || '#d7d9d2';
+        if (b && b.image_data) return '<div class="thumb" style="width:'+size+'px;height:'+size+'px;"><img src="'+esc(b.image_data)+'" alt=""></div>';
+        var c = hexOr(b && b.color_hex, '#d7d9d2');
         return '<div class="dot" style="width:'+size+'px;height:'+size+'px;background:'+c+';"><span class="hl"></span></div>';
     }
 
@@ -135,7 +136,7 @@
         sheet.querySelectorAll('[data-sw]').forEach(function(el){ el.onclick=function(){ pending.color=el.dataset.sw; sheet.querySelectorAll('.sw').forEach(function(s){s.classList.remove('sel');}); el.classList.add('sel'); if(pending.image===undefined?!curImg:!pending.image) document.getElementById('prev').innerHTML=previewInner(null,pending.color); }; });
         document.getElementById('sheetOv').classList.add('show');
     }
-    function previewInner(img, color){ if(img) return '<img src="'+img+'" alt="">'; return '<div class="dot" style="width:46px;height:46px;background:'+(color||'#d7d9d2')+';"><span class="hl"></span></div>'; }
+    function previewInner(img, color){ if(img) return '<img src="'+esc(img)+'" alt="">'; return '<div class="dot" style="width:46px;height:46px;background:'+hexOr(color,'#d7d9d2')+';"><span class="hl"></span></div>'; }
     function closeSheet(){ document.getElementById('sheetOv').classList.remove('show'); editing=null; }
 
     function onPhotoPicked(e){
