@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="Gopher Minigolf">
+    <meta name="robots" content="noindex">
+    <title>Gopher</title>
+    <style>
+        * { box-sizing: border-box; }
+        html, body { margin: 0; padding: 0; background: #FAFAF7; color: #222;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+        .wrap { max-width: 380px; margin: 0 auto; padding: 0 22px; min-height: 100vh;
+            display: flex; flex-direction: column; justify-content: center; }
+        .logo { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-bottom: 30px; }
+        .logo img { width: 92px; height: 92px; }
+        .logo span { font-size: 24px; font-weight: 600; }
+        input { width: 100%; height: 52px; border: 1px solid #e6e7e1; border-radius: 14px; background: #fff;
+            padding: 0 15px; font-size: 17px; outline: none; }
+        input:focus { border-color: #21B458; border-width: 1.5px; }
+        button { width: 100%; height: 52px; margin-top: 12px; border: 0; border-radius: 14px; background: #21B458;
+            color: #fff; font-size: 17px; font-weight: 600; cursor: pointer; }
+        .err { color: #c0392b; font-size: 14px; margin-top: 10px; text-align: center; }
+    </style>
+</head>
+<body>
+<div class="wrap">
+    <div class="logo">
+        <img src="/static/gopher_home.png" alt="">
+        <span>Gopher</span>
+    </div>
+    <form method="post" action="/login">
+        <input type="hidden" name="next" value="{{ next }}">
+        <input type="password" name="code" placeholder="Code" autocomplete="current-password" autofocus required>
+        <button type="submit">Weiter</button>
+        {% if error %}<div class="err">{{ error }}</div>{% endif %}
+    </form>
+</div>
+</body>
+</html>

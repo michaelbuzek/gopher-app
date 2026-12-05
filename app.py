@@ -4,6 +4,9 @@ from flask_migrate import Migrate
 from sqlalchemy import text, func
 import json
 import os
+import hmac
+import hashlib
+import time
 import logging
 import glob
 from datetime import datetime
@@ -580,6 +583,103 @@ def safe_database_init():
         db.session.rollback()  # Rollback bei Fehler
         logger.error(f"❌ Database initialization failed: {str(e)}")
         return False
+
+# ------------------------------
+# ZUGANGSCODE
+# Gemeinsamer Code für App und Web. Steht nur in der Umgebungsvariable
+# GOPHER_ACCESS_CODE (Render), nie im Code. Ist sie leer, ist der Schutz aus
+# (lokale Entwicklung). App: Header X-Gopher-Code. Web: Cookie nach /login.
+# ------------------------------
+
+AUTH_COOKIE = 'gopher_auth'
+AUTH_OPEN_ENDPOINTS = {'static', 'health_check', 'login'}
+AUTH_MAX_FAILS = 10          # pro IP
+AUTH_MAX_FAILS_TOTAL = 100   # über alle IPs (X-Forwarded-For lässt sich fälschen)
+AUTH_WINDOW = 15 * 60
+_auth_failures = {}          # IP bzw. '*' -> Zeitstempel fehlgeschlagener Versuche
+
+
+def _access_code():
+    return os.environ.get('GOPHER_ACCESS_CODE', '').strip()
+
+
+def _cookie_token(code):
+    """Wert fürs Web-Cookie: aus dem Code abgeleitet, nicht der Code selbst."""
+    return hmac.new(code.encode(), b'gopher-web-v1', hashlib.sha256).hexdigest()
+
+
+def _client_ip():
+    fwd = request.headers.get('X-Forwarded-For', '')
+    return (fwd.split(',')[0].strip() if fwd else request.remote_addr) or '?'
+
+
+def _recent(key):
+    now = time.time()
+    recent = [t for t in _auth_failures.get(key, []) if now - t < AUTH_WINDOW]
+    _auth_failures[key] = recent
+    return len(recent)
+
+
+def _locked_out(ip):
+    return _recent(ip) >= AUTH_MAX_FAILS or _recent('*') >= AUTH_MAX_FAILS_TOTAL
+
+
+def _note_failure(ip):
+    now = time.time()
+    _auth_failures.setdefault(ip, []).append(now)
+    _auth_failures.setdefault('*', []).append(now)
+
+
+def _code_matches(value, code):
+    return hmac.compare_digest(value.strip().encode(), code.encode())
+
+
+@app.before_request
+def require_access_code():
+    code = _access_code()
+    if not code or request.endpoint in AUTH_OPEN_ENDPOINTS:
+        return
+    ip = _client_ip()
+    header = request.headers.get('X-Gopher-Code')
+    if header is not None:
+        if _locked_out(ip):
+            return jsonify({'status': 'error', 'code': 'locked', 'message': 'Zu viele Versuche'}), 429
+        if _code_matches(header, code):
+            return
+        _note_failure(ip)
+        return jsonify({'status': 'error', 'code': 'auth', 'message': 'Zugangscode fehlt oder falsch'}), 401
+    cookie = request.cookies.get(AUTH_COOKIE, '')
+    if cookie and hmac.compare_digest(cookie.encode(), _cookie_token(code).encode()):
+        return
+    if (request.path.startswith('/api/') or request.method != 'GET'
+            or 'application/json' in request.headers.get('Accept', '')):
+        return jsonify({'status': 'error', 'code': 'auth', 'message': 'Zugangscode fehlt oder falsch'}), 401
+    return redirect(url_for('login', next=request.full_path if request.query_string else request.path))
+
+
+@app.route('/login', methods=['GET', 'POST'])
+def login():
+    code = _access_code()
+    nxt = request.values.get('next') or '/'
+    if not nxt.startswith('/') or nxt.startswith('//') or '\\' in nxt:
+        nxt = '/'
+    if not code:
+        return redirect(nxt)
+    error = None
+    if request.method == 'POST':
+        ip = _client_ip()
+        if _locked_out(ip):
+            error = 'Zu viele Versuche. Später nochmals.'
+        elif _code_matches(request.form.get('code', ''), code):
+            resp = redirect(nxt, code=303)
+            resp.set_cookie(AUTH_COOKIE, _cookie_token(code), max_age=400 * 24 * 3600,
+                            httponly=True, samesite='Lax', secure=request.is_secure or is_production())
+            return resp
+        else:
+            _note_failure(ip)
+            error = 'Falscher Code'
+    return render_template('login.html', error=error, next=nxt), (401 if error else 200)
+
 
 # ------------------------------
 # AUTOMATIC DATABASE INITIALIZATION
