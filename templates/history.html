@@ -31,6 +31,7 @@
         .gnm svg { width:15px; height:15px; }
         .gtot { font-size:16px; font-weight:600; }
         .grow.win .gtot { color:var(--green); }
+        .gpart { font-size:12px; font-weight:400; color:#9a9e94; margin-right:8px; }
         .empty { text-align:center; color:var(--ink-4); font-size:14px; padding:44px 12px; line-height:1.6; }
         .toast { position:fixed; bottom:22px; left:50%; transform:translateX(-50%) translateY(20px); background:var(--ink); color:#fff; font-size:14px; padding:9px 16px; border-radius:20px; opacity:0; transition:all .2s; z-index:60; pointer-events:none; }
         .toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
@@ -45,8 +46,10 @@
         <div class="sub">{{ games_data|length }} {{ 'Spiel' if games_data|length == 1 else 'Spiele' }}</div>
 
         {% for g in games_data %}
-            {% set ns = namespace(win=None, min=999999) %}
-            {% for p in g.players %}{% if p.total and p.total > 0 and p.total < ns.min %}{% set ns.min = p.total %}{% set ns.win = loop.index0 %}{% endif %}{% endfor %}
+            {# Gewinnen kann nur, wer alle Bahnen gespielt hat; bei Gleichstand keine Krone #}
+            {% set ns = namespace(win=None, min=999999, ties=0) %}
+            {% for p in g.players %}{% if p.played >= g.track_count and p.total > 0 %}{% if p.total < ns.min %}{% set ns.min = p.total %}{% set ns.win = loop.index0 %}{% set ns.ties = 1 %}{% elif p.total == ns.min %}{% set ns.ties = ns.ties + 1 %}{% endif %}{% endif %}{% endfor %}
+            {% if ns.ties > 1 %}{% set ns.win = None %}{% endif %}
             <div class="gcard" onclick="location.href='/score/{{ g.id }}?from=history'">
                 <div class="gtop">
                     <div>
@@ -59,7 +62,7 @@
                     {% for p in g.players %}
                     <div class="grow {% if ns.win is not none and loop.index0 == ns.win %}win{% endif %}">
                         <span class="gnm">{% if ns.win is not none and loop.index0 == ns.win %}<svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 8l4 4 5-7 5 7 4-4-2 12H5L3 8Z"/></svg>{% endif %}{{ p.name }}</span>
-                        <span class="gtot">{{ p.total if p.total and p.total > 0 else '–' }}</span>
+                        <span class="gtot">{% if p.played < g.track_count and p.total > 0 %}<span class="gpart">{{ p.played }}/{{ g.track_count }}</span>{% endif %}{{ p.total if p.total and p.total > 0 else '–' }}</span>
                     </div>
                     {% endfor %}
                 </div>

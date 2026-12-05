@@ -167,6 +167,19 @@
         .mini-card .stepper { margin-bottom: 16px; }
         .mini-card .btn { height: 46px; }
 
+        /* --- Warten auf Mitspieler / Dialoge --- */
+        .wait-title { font-size: 22px; font-weight: 600; text-align: center; margin-bottom: 4px; }
+        .wait-sub { font-size: 14px; color: var(--ink-3); text-align: center; margin-bottom: 20px; }
+        .wrow { display: flex; align-items: center; gap: 11px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; margin-bottom: 10px; }
+        .wrow .wn2 { font-size: 17px; font-weight: 600; }
+        .wrow .ws2 { font-size: 13px; color: var(--ink-3); }
+        .wrow .wt { margin-left: auto; font-size: 24px; font-weight: 600; }
+        .wdone { color: var(--green); font-weight: 600; }
+        .btn-danger-text { background: transparent; color: #c0392b; font-weight: 400; font-size: 14px; height: 46px; }
+        .dlg-text { font-size: 14px; color: var(--ink-2); margin: -6px 0 16px; line-height: 1.4; }
+        .dlg-btns { display: flex; flex-direction: column; gap: 8px; }
+        .btn-danger { background: #c0392b; color: #fff; }
+
         .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%) translateY(20px); background: var(--ink);
             color: #fff; font-size: 14px; padding: 9px 16px; border-radius: 20px; opacity: 0; transition: all .2s; z-index: 60; pointer-events: none; }
         .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
@@ -176,6 +189,7 @@
     <div id="app" class="wrap"></div>
     <div id="sheetOverlay" class="sheet-overlay"><div id="sheet" class="sheet"></div></div>
     <div id="toast" class="toast">Gespeichert</div>
+    <div id="modal"></div>
 
     <script>
     // ==========================================================
@@ -235,6 +249,18 @@
         return '<div class="avatar" style="' + style + '">' + initial + '</div>';
     }
 
+    function isComplete(pid) { return playedOf(pid) >= TRACK_COUNT; }
+    function allComplete() { return PLAYERS.every(p => isComplete(p.id)); }
+    function incompletePlayers() { return PLAYERS.filter(p => !isComplete(p.id)); }
+
+    // Gewinnen kann nur, wer alle Bahnen gespielt hat. Gleichstand -> mehrere.
+    function finalWinners() {
+        const done = PLAYERS.filter(p => isComplete(p.id));
+        if (!done.length) return [];
+        const best = Math.min(...done.map(p => totalOf(p.id)));
+        return done.filter(p => totalOf(p.id) === best);
+    }
+
     function leaderId() {
         const active = PLAYERS.filter(p => playedOf(p.id) > 0);
         if (!active.length) return null;
@@ -276,6 +302,12 @@
     const ORIGINAL = Object.assign({}, SCORES);  // Snapshot für Abbrechen im Editier-Modus (fertige Spiele)
     let state = { view: 'main', playerId: null, hole: 1, editMode: false, editTile: null };
 
+    // Live-Abgleich mit dem Server (nur laufende Spiele): alle 5 s Stand holen, damit beide Handys
+    // die Schläge des anderen sehen und das Spielende mitbekommen.
+    let serverFinished = GAME_FINISHED;   // wurde die Runde (von irgendwem) beendet?
+    let finishedHere = false;             // hat dieses Gerät beendet?
+    const _dirty = {};                     // "pid-track" -> lokal getippt, Server hat es noch nicht bestätigt
+
     function revertScores() {
         Object.keys(SCORES).forEach(k => delete SCORES[k]);
         Object.assign(SCORES, ORIGINAL);
@@ -285,6 +317,7 @@
     function render() {
         if (state.view === 'detail') renderDetail();
         else if (state.view === 'winner') renderWinner();
+        else if (state.view === 'waiting') renderWaiting();
         else renderMain();
     }
 
@@ -321,7 +354,9 @@
 
         let footer;
         if (!FROM_HISTORY) {
-            footer = '<button class="btn btn-green" id="finishBtn" style="margin-top:16px;">' + IC.flag + 'Spiel beenden</button>';
+            footer = serverFinished
+                ? '<button class="btn btn-green" id="finishBtn" style="margin-top:16px;">' + IC.check + 'Zum Resultat</button>'
+                : '<button class="btn btn-green" id="finishBtn" style="margin-top:16px;">' + IC.flag + 'Spiel beenden</button>';
         } else if (!state.editMode) {
             footer = '<button class="btn btn-ghost" id="editBtn" style="margin-top:16px;">' + IC.pencil + 'Editieren</button>';
         } else {
@@ -373,7 +408,11 @@
         });
 
         if (!FROM_HISTORY) {
-            document.getElementById('finishBtn').addEventListener('click', finishGame);
+            document.getElementById('finishBtn').addEventListener('click', () => {
+                if (serverFinished) { state.view = 'winner'; render(); }
+                else if (allComplete()) finishGame();
+                else confirmForceFinish();
+            });
         } else if (!state.editMode) {
             document.getElementById('editBtn').addEventListener('click', () => { state.editMode = true; render(); });
         } else {
@@ -479,7 +518,11 @@
         document.getElementById('backBtn').addEventListener('click', () => { state.view = 'main'; render(); });
         document.getElementById('prevBtn').addEventListener('click', () => { if (hole > 1) { state.hole--; render(); } });
         document.getElementById('nextBtn').addEventListener('click', () => { if (hole < TRACK_COUNT) { state.hole++; render(); } });
-        document.getElementById('weiterBtn').addEventListener('click', () => { if (hole < TRACK_COUNT) { state.hole++; render(); } else { state.view = 'main'; render(); } });
+        document.getElementById('weiterBtn').addEventListener('click', () => {
+            if (hole < TRACK_COUNT) { state.hole++; render(); }
+            else if (isComplete(pid)) finishMine();
+            else { state.view = 'main'; render(); }
+        });
         document.getElementById('minus').addEventListener('click', () => changeScore(pid, hole, -1));
         document.getElementById('plus').addEventListener('click', () => changeScore(pid, hole, +1));
         document.getElementById('ballRow').addEventListener('click', () => openBallSheet(name, hole, 0));
@@ -496,7 +539,7 @@
         if (v === 0) delete SCORES[pid + '-' + hole];
         else SCORES[pid + '-' + hole] = v;
         render();
-        if (!FROM_HISTORY) scheduleSave(pid, hole);  // im History-Modus erst bei "Speichern"
+        if (!FROM_HISTORY) { _dirty[pid + '-' + hole] = true; scheduleSave(pid, hole); }  // im History-Modus erst bei "Speichern"
     }
 
     async function saveHistoryEdits() {
@@ -541,6 +584,9 @@
             if (!res.ok) throw new Error('HTTP ' + res.status);
             const data = await res.json();
             if (data.status !== 'success') throw new Error(data.message || 'Fehler');
+            // Bestätigt: ab jetzt darf der Server-Stand diese Bahn wieder überschreiben
+            const key = pid + '-' + track;
+            if (scoreOf(pid, track) === value && !_saveTimers[key]) delete _dirty[key];
         } catch (e) {
             console.error('saveScore', e);
             toast('⚠️ Nicht gespeichert');
@@ -570,42 +616,160 @@
         return Promise.all(Object.values(_saveChain));
     }
 
-    // "Spiel beenden" (nur Hauptansicht): Runde als fertig markieren, dann Gewinner-Screen
+    // Runde für alle beenden, dann Gewinner (mit frischem Stand vom Server)
     async function finishGame() {
         try {
             await flushSaves();  // ALLE Schläge sicher persistieren, BEVOR beendet wird
             const res = await fetch('/finish_game/' + GAME_ID, { method: 'POST' });
             const d = await res.json();
             if (d.status !== 'success') throw new Error(d.message || 'Fehler');
+            serverFinished = true;
+            finishedHere = true;
         } catch (e) {
             console.error('finishGame', e);
             toast('⚠️ Konnte nicht beenden');
         }
+        await pollLive();
         state.view = 'winner';
         render();
     }
 
+    // "Mein Spiel beenden" (alle eigenen Bahnen gespielt): sind alle fertig -> beenden,
+    // sonst warten, bis die anderen auch fertig sind.
+    async function finishMine() {
+        await flushSaves();
+        await pollLive(false);   // hat der andere gerade beendet: kein Hinweis, direkt zum Resultat
+        if (serverFinished || allComplete()) { if (serverFinished) { state.view = 'winner'; render(); } else finishGame(); return; }
+        state.view = 'waiting';
+        render();
+    }
+
+    // ---------- Dialoge ----------
+    function showModal(html, bind) {
+        const m = document.getElementById('modal');
+        m.innerHTML = '<div class="mini-overlay" id="dlgOverlay"><div class="mini-card" style="width:300px;">' + html + '</div></div>';
+        bind(m);
+    }
+    function closeModal() { document.getElementById('modal').innerHTML = ''; }
+
+    function confirmForceFinish() {
+        const lines = incompletePlayers().map(p =>
+            esc(p.name) + ' hat erst ' + playedOf(p.id) + ' von ' + TRACK_COUNT + ' Bahnen gespielt.').join('<br>');
+        showModal(
+            '<div class="mini-title">Spiel für alle beenden?</div>'
+            + '<div class="dlg-text">' + lines + '</div>'
+            + '<div class="dlg-btns"><button class="btn btn-danger" id="dlgYes">Beenden</button>'
+            + '<button class="btn btn-ghost" id="dlgNo">Weiter warten</button></div>',
+            () => {
+                document.getElementById('dlgYes').addEventListener('click', () => { closeModal(); finishGame(); });
+                document.getElementById('dlgNo').addEventListener('click', closeModal);
+            });
+    }
+
+    // Jemand anderes hat beendet, während hier noch gespielt wird
+    function showFinishedNotice() {
+        const open = incompletePlayers().length > 0;
+        showModal(
+            '<div class="mini-title">Das Spiel wurde beendet.</div>'
+            + '<div class="dlg-btns"><button class="btn btn-green" id="dlgRes">Resultat ansehen</button>'
+            + (open ? '<button class="btn btn-ghost" id="dlgFill">Fertig eintragen</button>' : '')
+            + '</div>',
+            () => {
+                document.getElementById('dlgRes').addEventListener('click', () => { closeModal(); state.view = 'winner'; render(); });
+                const f = document.getElementById('dlgFill');
+                if (f) f.addEventListener('click', closeModal);
+            });
+    }
+
+    // ---------- Warten auf Mitspieler ----------
+    function renderWaiting() {
+        let rows = '';
+        PLAYERS.forEach((p, i) => {
+            const c = colorOf(i), done = isComplete(p.id);
+            rows += '<div class="wrow">' + avatarHTML(p.name, c)
+                + '<div><div class="wn2" style="color:' + c.main + ';">' + esc(p.name) + '</div>'
+                + '<div class="ws2">' + (done ? '<span class="wdone">fertig</span>' : 'spielt noch · Bahn ' + playedOf(p.id) + '/' + TRACK_COUNT) + '</div></div>'
+                + '<div class="wt">' + totalOf(p.id) + '</div></div>';
+        });
+        app.innerHTML =
+            '<div class="row-between" style="margin-bottom:14px;"><span></span><div class="pill-btn" id="backBtn">' + IC.grid + 'Übersicht</div></div>'
+            + '<div class="winner-wrap">'
+            + '<div class="wait-title" style="margin-bottom:20px;">Warten auf Mitspieler</div>'
+            + rows + '</div>'
+            + '<button class="btn btn-ghost" id="backBtn2" style="margin-top:16px;">Zurück zum Spiel</button>'
+            + '<button class="btn btn-danger-text" id="forceBtn">Trotzdem beenden</button>';
+        document.getElementById('backBtn').addEventListener('click', () => { state.view = 'main'; render(); });
+        document.getElementById('backBtn2').addEventListener('click', () => { state.view = 'main'; render(); });
+        document.getElementById('forceBtn').addEventListener('click', confirmForceFinish);
+    }
+
+    // ---------- Live-Abgleich ----------
+    let _polling = false;
+    async function pollLive(notify = true) {
+        if (FROM_HISTORY || _polling) return;
+        _polling = true;
+        try {
+            const res = await fetch('/api/games/' + GAME_ID + '/live', { cache: 'no-store' });
+            if (!res.ok) return;
+            const d = await res.json();
+            if (d.status !== 'success') return;
+            let changed = false;
+            d.players.forEach(sp => {
+                for (let h = 1; h <= TRACK_COUNT; h++) {
+                    const key = sp.id + '-' + h;
+                    if (_dirty[key] || _saveTimers[key]) continue;   // eigene, noch offene Eingabe gewinnt
+                    const v = sp.scores[String(h)] || 0;
+                    if ((SCORES[key] || 0) !== v) {
+                        if (v > 0) SCORES[key] = v; else delete SCORES[key];
+                        changed = true;
+                    }
+                }
+            });
+            const nowFinished = !!d.is_finished;
+            const justFinished = nowFinished && !serverFinished;
+            serverFinished = nowFinished;
+            if (justFinished && !finishedHere) {
+                if (state.view === 'waiting') { state.view = 'winner'; render(); }
+                else if (notify) { render(); showFinishedNotice(); }
+                return;
+            }
+            // Warteseite: sobald alle fertig sind, für alle beenden
+            if (state.view === 'waiting' && !serverFinished && allComplete()) { finishGame(); return; }
+            if (changed && !document.getElementById('dlgOverlay') && !document.getElementById('sheetOverlay').classList.contains('show')) render();
+        } catch (e) {
+            // offline: nächster Versuch in 5 s
+        } finally {
+            _polling = false;
+        }
+    }
+
     // ---------- Gewinner ----------
     function renderWinner() {
-        const active = PLAYERS.filter(p => playedOf(p.id) > 0);
-        const lead = leaderId();
-        const tie = active.length >= 2 && active.filter(p => totalOf(p.id) === totalOf(lead)).length > 1;
+        const winners = finalWinners();
+        const tie = winners.length > 1;
+        const none = winners.length === 0;
+        const lead = winners.length ? winners[0].id : null;
         const wi = lead != null ? playerIndex(lead) : 0;
         const c = colorOf(wi);
+        const neutral = tie || none;
 
         let stand = '';
         PLAYERS.forEach((p, i) => {
             const cc = colorOf(i);
+            const sub = isComplete(p.id)
+                ? 'Ø ' + avgOf(p.id) + ' pro Bahn'
+                : 'nicht fertig · ' + playedOf(p.id) + '/' + TRACK_COUNT;
             stand += '<div class="sblock"><div class="nm" style="color:' + cc.main + ';">' + esc(p.name) + '</div>'
-                + '<div class="bt">' + totalOf(p.id) + '</div><div class="av">Ø ' + avgOf(p.id) + ' pro Bahn</div></div>';
+                + '<div class="bt">' + totalOf(p.id) + '</div><div class="av">' + sub + '</div></div>';
         });
 
+        const label = none ? 'Spiel abgebrochen' : (tie ? 'Unentschieden' : 'Gewinner');
         app.innerHTML =
             '<div class="row-between" style="margin-bottom:14px;"><span></span><div class="pill-btn" id="backBtn">' + IC.grid + 'Übersicht</div></div>'
-            + '<div class="winner-wrap"><div class="winner-card" style="background:' + (tie ? '#eef0ea' : c.tint) + ';">'
-            + '<span class="crown" style="color:' + (tie ? 'var(--ink-4)' : c.main) + ';">' + IC.crown + '</span>'
-            + '<div class="lead-lbl" style="color:' + (tie ? 'var(--ink-2)' : c.main) + ';">' + IC.trophy + (tie ? 'Unentschieden' : 'Gewinner') + '</div>'
-            + (tie || lead == null ? '' : '<div class="wn">' + esc(nameOf(lead)) + '</div><div class="ws">' + totalOf(lead) + ' Schläge · Ø ' + avgOf(lead) + '</div>')
+            + '<div class="winner-wrap"><div class="winner-card" style="background:' + (neutral ? '#eef0ea' : c.tint) + ';">'
+            + (none ? '' : '<span class="crown" style="color:' + (tie ? 'var(--ink-4)' : c.main) + ';">' + IC.crown + '</span>')
+            + '<div class="lead-lbl" style="color:' + (neutral ? 'var(--ink-2)' : c.main) + ';">' + (none ? IC.flag : IC.trophy) + label + '</div>'
+            + (neutral ? '' : '<div class="wn">' + esc(nameOf(lead)) + '</div><div class="ws">' + totalOf(lead) + ' Schläge · Ø ' + avgOf(lead) + '</div>')
             + '</div><div class="stand">' + stand + '</div></div>'
             + '<button class="btn btn-green" style="margin-top:16px;" onclick="location.href=\'/\'">Neues Spiel</button>'
             + '<button class="btn btn-text" id="backBtn2">Zurück zum Spiel</button>';
@@ -727,7 +891,11 @@
     // Sicherheit: beim Wegwischen/Schliessen/Backgrounden der App noch offene Speicherungen rausschreiben
     if (!FROM_HISTORY) {
         window.addEventListener('pagehide', flushSaves);
-        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushSaves(); });
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'hidden') flushSaves();
+            else pollLive();
+        });
+        setInterval(() => { if (document.visibilityState === 'visible') pollLive(); }, 5000);
     }
 
     render();

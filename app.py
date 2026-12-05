@@ -217,6 +217,10 @@ class Player(db.Model):
         """Calculate total score for this player"""
         return sum(score.value for score in self.scores)
 
+    def get_played_count(self):
+        """Anzahl Bahnen mit eingetragenem Wert (> 0)."""
+        return sum(1 for score in self.scores if score.value and score.value > 0)
+
 class Score(db.Model):
     __tablename__ = 'scores'
     
@@ -1333,7 +1337,7 @@ def _game_summary(game):
         'place_id': game.place_id,
         'track_count': game.track_count,
         'is_finished': bool(game.is_finished),
-        'players': [{'id': p.id, 'name': p.name, 'total': p.get_total_score()} for p in game.players],
+        'players': [{'id': p.id, 'name': p.name, 'total': p.get_total_score(), 'played': p.get_played_count()} for p in game.players],
     }
 
 
@@ -1424,6 +1428,25 @@ def api_game_detail(game_id):
     except Exception as e:
         logger.error(f"❌ api game detail error: {str(e)}")
         return jsonify({'status': 'error', 'message': 'Runde konnte nicht geladen werden'}), 500
+
+
+@app.route('/api/games/<int:game_id>/live', methods=['GET'])
+def api_game_live(game_id):
+    """Schlanker Stand für die Zählkarte, die alle paar Sekunden nachfragt:
+    nur Schläge pro Spieler und ob die Runde beendet ist (keine Statistik)."""
+    try:
+        game = Game.query.get(game_id)
+        if not game:
+            return jsonify({'status': 'error', 'message': 'Runde nicht gefunden'}), 404
+        players = []
+        for p in sorted(game.players, key=lambda x: x.id):
+            scores = {str(s.track): s.value for s in p.scores if s.value and s.value > 0}
+            players.append({'id': p.id, 'scores': scores})
+        return jsonify({'status': 'success', 'is_finished': bool(game.is_finished),
+                        'track_count': game.track_count, 'players': players})
+    except Exception as e:
+        logger.error(f"❌ api game live error: {str(e)}")
+        return jsonify({'status': 'error', 'message': 'Stand konnte nicht geladen werden'}), 500
 
 
 @app.route('/api/active-game', methods=['GET'])
@@ -1609,7 +1632,7 @@ def history():
                 'place': game.place,
                 'place_id': game.place_id,
                 'track_count': game.track_count,
-                'players': [{'name': p.name, 'total': p.get_total_score()} for p in game.players],
+                'players': [{'name': p.name, 'total': p.get_total_score(), 'played': p.get_played_count()} for p in game.players],
                 'player_count': len(game.players),
                 'has_track_config': has_track_config,
                 'track_icons': track_icons
