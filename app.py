@@ -1319,6 +1319,113 @@ def finish_game(game_id):
         return jsonify({'status': 'error', 'message': 'Runde konnte nicht beendet werden'}), 500
 
 
+# ------------------------------
+# JSON-Lesezugriff für die iPhone-App (nur GET, ändert nichts)
+# Liefert dieselben Daten, die /score/<id> und /history ins HTML schreiben.
+# ------------------------------
+
+def _game_summary(game):
+    """Kurzform einer Runde für Listen (wie /history)."""
+    return {
+        'id': game.id,
+        'date': game.date,
+        'place': game.get_place_name(),
+        'place_id': game.place_id,
+        'track_count': game.track_count,
+        'is_finished': bool(game.is_finished),
+        'players': [{'id': p.id, 'name': p.name, 'total': p.get_total_score()} for p in game.players],
+    }
+
+
+def _game_detail(game):
+    """Alles, was die Zählkarte braucht: Spieler mit Schlägen pro Bahn, Bälle, Ballwahl, Bahn-Statistik."""
+    players = []
+    for p in sorted(game.players, key=lambda x: x.id):
+        scores = {str(s.track): s.value for s in p.scores if s.value and s.value > 0}
+        players.append({'id': p.id, 'name': p.name, 'scores': scores})
+
+    balls_by_player, choices, alt_choices, track_stats = {}, {}, {}, {}
+
+    if game.place_id:
+        names = list({p.name for p in game.players})
+        try:
+            if names:
+                for b in (PlayerBall.query
+                          .filter(PlayerBall.player_name.in_(names))
+                          .order_by(PlayerBall.created_at.desc()).all()):
+                    balls_by_player.setdefault(b.player_name, []).append(b.to_dict())
+
+                for c in (PlayerTrackChoice.query
+                          .filter(PlayerTrackChoice.place_id == game.place_id,
+                                  PlayerTrackChoice.player_name.in_(names))
+                          .order_by(PlayerTrackChoice.created_at.desc()).all()):
+                    target = alt_choices if (c.slot or 0) == 1 else choices
+                    per_player = target.setdefault(c.player_name, {})
+                    per_player.setdefault(str(c.track_number), c.to_dict())
+        except Exception as ball_err:
+            db.session.rollback()
+            logger.warning(f"⚠️ api game detail: Bälle nicht verfügbar: {ball_err}")
+            balls_by_player, choices, alt_choices = {}, {}, {}
+
+        try:
+            rows = (
+                db.session.query(Player.name, Score.track, func.min(Score.value), func.max(Score.value),
+                                 func.avg(Score.value), func.count(Score.value))
+                .select_from(Score)
+                .join(Player, Score.player_id == Player.id)
+                .join(Game, Player.game_id == Game.id)
+                .filter(Game.place_id == game.place_id, Score.value > 0)
+                .group_by(Player.name, Score.track)
+                .all()
+            )
+            for name, track, mn, mx, av, cnt in rows:
+                track_stats.setdefault(name, {})[str(int(track))] = {
+                    'best': int(mn), 'worst': int(mx), 'avg': round(float(av), 1), 'count': int(cnt),
+                }
+        except Exception as stats_err:
+            db.session.rollback()
+            logger.warning(f"⚠️ api game detail: Statistik nicht verfügbar: {stats_err}")
+            track_stats = {}
+
+    data = _game_summary(game)
+    data.update({
+        'players': players,
+        'balls_by_player': balls_by_player,
+        'choices': choices,
+        'alt_choices': alt_choices,
+        'track_stats': track_stats,
+    })
+    return data
+
+
+@app.route('/api/games', methods=['GET'])
+def api_games_list():
+    """Alle Runden, neueste zuerst. ?finished=1 nur fertige, ?finished=0 nur laufende."""
+    try:
+        query = Game.query
+        finished = request.args.get('finished')
+        if finished in ('0', '1'):
+            query = query.filter_by(is_finished=(finished == '1'))
+        games = query.order_by(Game.id.desc()).all()
+        return jsonify({'status': 'success', 'games': [_game_summary(g) for g in games]})
+    except Exception as e:
+        logger.error(f"❌ api games list error: {str(e)}")
+        return jsonify({'status': 'error', 'message': 'Runden konnten nicht geladen werden'}), 500
+
+
+@app.route('/api/games/<int:game_id>', methods=['GET'])
+def api_game_detail(game_id):
+    """Eine Runde mit Schlägen pro Bahn, Ballwahl und Bahn-Statistik."""
+    try:
+        game = Game.query.get(game_id)
+        if not game:
+            return jsonify({'status': 'error', 'message': 'Runde nicht gefunden'}), 404
+        return jsonify({'status': 'success', 'game': _game_detail(game)})
+    except Exception as e:
+        logger.error(f"❌ api game detail error: {str(e)}")
+        return jsonify({'status': 'error', 'message': 'Runde konnte nicht geladen werden'}), 500
+
+
 @app.route('/api/active-game', methods=['GET'])
 def active_game():
     """Aktuell laufende Runde (is_finished=False) für die Home-Karte 'Laufende Runde'."""
