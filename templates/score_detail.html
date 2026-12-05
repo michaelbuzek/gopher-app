@@ -257,9 +257,11 @@
         check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>'
     };
 
-    function ballTileHTML(color, image) {
-        if (image) return '<div class="balltile"><img src="/static/ball-images/' + esc(image) + '" alt="" onerror="this.parentNode.innerHTML=\'\'"></div>';
-        const c = color || '#d7d9d2';
+    // Fotos aus «Meine Bälle» liegen in image_data (data-URL); image_filename ist der alte Weg.
+    function ballTileHTML(ball) {
+        if (ball && ball.image_data) return '<div class="balltile"><img src="' + esc(ball.image_data) + '" alt=""></div>';
+        if (ball && ball.image_filename) return '<div class="balltile"><img src="/static/ball-images/' + esc(ball.image_filename) + '" alt="" onerror="this.parentNode.innerHTML=\'\'"></div>';
+        const c = (ball && ball.color_hex) || '#d7d9d2';
         return '<div class="balltile"><div class="balldot" style="width:28px;height:28px;background:' + c + ';">'
             + '<div class="hl" style="top:5px;left:6px;width:6px;height:6px;"></div></div></div>';
     }
@@ -435,13 +437,13 @@
         }
 
         const ballInner = ball
-            ? ballTileHTML(ball.color_hex, ball.image_filename) + '<span class="ball-name">' + esc(ball.label) + '</span>' + '<span class="icon-pencil">' + IC.pencil + '</span>'
-            : ballTileHTML(null, null) + '<span class="ball-name empty">Ball wählen</span>' + '<span class="icon-pencil">' + IC.pencil + '</span>';
+            ? ballTileHTML(ball) + '<span class="ball-name">' + esc(ball.label) + '</span>' + '<span class="icon-pencil">' + IC.pencil + '</span>'
+            : ballTileHTML(null) + '<span class="ball-name empty">Ball wählen</span>' + '<span class="icon-pencil">' + IC.pencil + '</span>';
 
         const alt = altOf(name, hole);
         const altBall = alt && alt.ball ? alt.ball : null;
         const altRowHtml = altBall
-            ? '<div class="ball-row" id="altRow" style="margin-bottom:14px;">' + ballTileHTML(altBall.color_hex, altBall.image_filename) + '<span class="ball-name">' + esc(altBall.label) + '</span><span style="font-size:11px;color:var(--ink-4);letter-spacing:1px;margin-right:2px;">ALT</span><span class="icon-pencil">' + IC.pencil + '</span></div>'
+            ? '<div class="ball-row" id="altRow" style="margin-bottom:14px;">' + ballTileHTML(altBall) + '<span class="ball-name">' + esc(altBall.label) + '</span><span style="font-size:11px;color:var(--ink-4);letter-spacing:1px;margin-right:2px;">ALT</span><span class="icon-pencil">' + IC.pencil + '</span></div>'
             : '<div class="alt-row" id="altRow" style="margin-bottom:14px;">' + IC.plus + '<span>Alternativ-Ball</span></div>';
 
         app.innerHTML =
@@ -631,7 +633,7 @@
 
         let chips = balls.map(b =>
             '<div class="chip' + (sheetCtx.selectedBallId === b.id ? ' sel' : '') + '" data-ball="' + b.id + '">'
-            + ballTileHTML(b.color_hex, b.image_filename).replace('width:40px;height:40px', 'width:28px;height:28px')
+            + ballTileHTML(b).replace('width:40px;height:40px', 'width:28px;height:28px')
             + '<span class="cn">' + esc(b.label) + '</span></div>'
         ).join('');
         if (!chips) chips = '<div style="grid-column:1/-1;color:var(--ink-4);font-size:14px;">Noch keine Bälle — leg unten einen an.</div>';
