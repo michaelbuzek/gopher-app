@@ -39,6 +39,8 @@
         .pill-btn { display: inline-flex; align-items: center; gap: 5px; background: var(--card); border: 1px solid var(--line);
             border-radius: 20px; padding: 6px 12px; font-size: 14px; color: var(--ink-2); cursor: pointer; }
         .pill-btn svg { width: 16px; height: 16px; }
+        .home-btn { display: block; width: 40px; height: 40px; border-radius: 12px; overflow: hidden; }
+        .home-btn img { width: 100%; height: 100%; display: block; }
         .link-green { display: inline-flex; align-items: center; gap: 5px; color: var(--green); font-size: 14px; font-weight: 600; cursor: pointer; }
         .link-green svg { width: 15px; height: 15px; }
 
@@ -200,7 +202,7 @@
     const PLACE_NAME = {{ game.place | tojson }};
     const GAME_DATE = {{ game.date | tojson }};
     const TRACK_COUNT = {{ track_count | tojson }};
-    const PLAYERS = [{% for p in players %}{id: {{ p.id }}, name: {{ p.name | tojson }}}{{ "," if not loop.last }}{% endfor %}];
+    const PLAYERS = [{% for p in players %}{id: {{ p.id }}, name: {{ p.name | tojson }}, done: {{ (p.is_done or false) | tojson }}}{{ "," if not loop.last }}{% endfor %}];
 
     const SCORES = {}; // "playerId-track" -> value
     {% for player in players %}{% for track in range(1, track_count + 1) %}{% set v = score_map.get((player.id, track)) %}{% if v and v > 0 %}SCORES[{{ (player.id ~ '-' ~ track) | tojson }}] = {{ v }};
@@ -252,6 +254,7 @@
     function isComplete(pid) { return playedOf(pid) >= TRACK_COUNT; }
     function allComplete() { return PLAYERS.every(p => isComplete(p.id)); }
     function incompletePlayers() { return PLAYERS.filter(p => !isComplete(p.id)); }
+    function notDonePlayers() { return PLAYERS.filter(p => !p.done); }
 
     // Gewinnen kann nur, wer alle Bahnen gespielt hat. Gleichstand -> mehrere.
     function finalWinners() {
@@ -520,7 +523,7 @@
         document.getElementById('nextBtn').addEventListener('click', () => { if (hole < TRACK_COUNT) { state.hole++; render(); } });
         document.getElementById('weiterBtn').addEventListener('click', () => {
             if (hole < TRACK_COUNT) { state.hole++; render(); }
-            else if (isComplete(pid)) finishMine();
+            else if (isComplete(pid)) finishMine(pid);
             else { state.view = 'main'; render(); }
         });
         document.getElementById('minus').addEventListener('click', () => changeScore(pid, hole, -1));
@@ -634,13 +637,24 @@
         render();
     }
 
-    // "Mein Spiel beenden" (alle eigenen Bahnen gespielt): sind alle fertig -> beenden,
-    // sonst warten, bis die anderen auch fertig sind.
-    async function finishMine() {
+    // "Mein Spiel beenden": Spieler als fertig melden. Die Runde endet erst,
+    // wenn alle Spieler das getippt haben; bis dahin Warteseite.
+    async function finishMine(pid) {
         await flushSaves();
-        await pollLive(false);   // hat der andere gerade beendet: kein Hinweis, direkt zum Resultat
-        if (serverFinished || allComplete()) { if (serverFinished) { state.view = 'winner'; render(); } else finishGame(); return; }
-        state.view = 'waiting';
+        try {
+            const res = await fetch('/api/games/' + GAME_ID + '/players/' + pid + '/done', { method: 'POST' });
+            const d = await res.json();
+            if (d.status !== 'success') throw new Error(d.message || 'Fehler');
+            const p = PLAYERS.find(x => x.id === pid);
+            if (p) p.done = true;
+            if (d.is_finished && !serverFinished) finishedHere = true;
+        } catch (e) {
+            console.error('finishMine', e);
+            toast('⚠️ Konnte nicht speichern');
+            return;
+        }
+        await pollLive(false);
+        state.view = serverFinished ? 'winner' : 'waiting';
         render();
     }
 
@@ -653,8 +667,9 @@
     function closeModal() { document.getElementById('modal').innerHTML = ''; }
 
     function confirmForceFinish() {
-        const lines = incompletePlayers().map(p =>
-            esc(p.name) + ' hat erst ' + playedOf(p.id) + ' von ' + TRACK_COUNT + ' Bahnen gespielt.').join('<br>');
+        const lines = notDonePlayers().map(p => isComplete(p.id)
+            ? esc(p.name) + ' ist noch nicht fertig.'
+            : esc(p.name) + ' hat erst ' + playedOf(p.id) + ' von ' + TRACK_COUNT + ' Bahnen gespielt.').join('<br>');
         showModal(
             '<div class="mini-title">Spiel für alle beenden?</div>'
             + '<div class="dlg-text">' + lines + '</div>'
@@ -685,7 +700,7 @@
     function renderWaiting() {
         let rows = '';
         PLAYERS.forEach((p, i) => {
-            const c = colorOf(i), done = isComplete(p.id);
+            const c = colorOf(i), done = p.done;
             rows += '<div class="wrow">' + avatarHTML(p.name, c)
                 + '<div><div class="wn2" style="color:' + c.main + ';">' + esc(p.name) + '</div>'
                 + '<div class="ws2">' + (done ? '<span class="wdone">fertig</span>' : 'spielt noch · Bahn ' + playedOf(p.id) + '/' + TRACK_COUNT) + '</div></div>'
@@ -715,6 +730,8 @@
             if (d.status !== 'success') return;
             let changed = false;
             d.players.forEach(sp => {
+                const lp = PLAYERS.find(x => x.id === sp.id);
+                if (lp && lp.done !== !!sp.done) { lp.done = !!sp.done; changed = true; }
                 for (let h = 1; h <= TRACK_COUNT; h++) {
                     const key = sp.id + '-' + h;
                     if (_dirty[key] || _saveTimers[key]) continue;   // eigene, noch offene Eingabe gewinnt
@@ -729,12 +746,15 @@
             const justFinished = nowFinished && !serverFinished;
             serverFinished = nowFinished;
             if (justFinished && !finishedHere) {
-                if (state.view === 'waiting') { state.view = 'winner'; render(); }
+                // Alle fertig = reguläres Ende: direkt zum Resultat, ohne Hinweis
+                if (state.view === 'waiting' || allComplete()) {
+                    closeModal();
+                    document.getElementById('sheetOverlay').classList.remove('show');
+                    state.view = 'winner'; render();
+                }
                 else if (notify) { render(); showFinishedNotice(); }
                 return;
             }
-            // Warteseite: sobald alle fertig sind, für alle beenden
-            if (state.view === 'waiting' && !serverFinished && allComplete()) { finishGame(); return; }
             if (changed && !document.getElementById('dlgOverlay') && !document.getElementById('sheetOverlay').classList.contains('show')) render();
         } catch (e) {
             // offline: nächster Versuch in 5 s
@@ -765,7 +785,7 @@
 
         const label = none ? 'Spiel abgebrochen' : (tie ? 'Unentschieden' : 'Gewinner');
         app.innerHTML =
-            '<div class="row-between" style="margin-bottom:14px;"><span></span><div class="pill-btn" id="backBtn">' + IC.grid + 'Übersicht</div></div>'
+            '<div class="row-between" style="margin-bottom:14px;"><a class="home-btn" href="/" aria-label="Startseite"><img src="/static/gopher_home.png" alt=""></a><div class="pill-btn" id="backBtn">' + IC.grid + 'Übersicht</div></div>'
             + '<div class="winner-wrap"><div class="winner-card" style="background:' + (neutral ? '#eef0ea' : c.tint) + ';">'
             + (none ? '' : '<span class="crown" style="color:' + (tie ? 'var(--ink-4)' : c.main) + ';">' + IC.crown + '</span>')
             + '<div class="lead-lbl" style="color:' + (neutral ? 'var(--ink-2)' : c.main) + ';">' + (none ? IC.flag : IC.trophy) + label + '</div>'

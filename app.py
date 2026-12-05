@@ -206,7 +206,9 @@ class Player(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(100), nullable=False)
     game_id = db.Column(db.Integer, db.ForeignKey('games.id'), nullable=False)
-    
+    # «Mein Spiel beenden» getippt; die Runde endet, sobald alle Spieler fertig sind
+    is_done = db.Column(db.Boolean, nullable=False, default=False, server_default=text('false'))
+
     # Relationships
     scores = db.relationship('Score', backref='player', cascade="all, delete-orphan", lazy=True)
     
@@ -494,6 +496,9 @@ def ensure_schema_additions():
             ))
             db.session.execute(text(
                 "ALTER TABLE games ADD COLUMN IF NOT EXISTS is_finished BOOLEAN NOT NULL DEFAULT TRUE"
+            ))
+            db.session.execute(text(
+                "ALTER TABLE players ADD COLUMN IF NOT EXISTS is_done BOOLEAN NOT NULL DEFAULT FALSE"
             ))
             # places.system (CH/DE) — beim ERSTEN Anlegen der Spalte bekannte DE-Anlagen seeden.
             # Nur einmalig, damit spätere manuelle Umschaltungen (Settings) erhalten bleiben.
@@ -1323,6 +1328,26 @@ def finish_game(game_id):
         return jsonify({'status': 'error', 'message': 'Runde konnte nicht beendet werden'}), 500
 
 
+@app.route('/api/games/<int:game_id>/players/<int:player_id>/done', methods=['POST'])
+def player_done(game_id, player_id):
+    """«Mein Spiel beenden»: Spieler ist fertig. Sind alle fertig, endet die Runde."""
+    try:
+        game = Game.query.get(game_id)
+        player = Player.query.get(player_id)
+        if not game or not player or player.game_id != game.id:
+            return jsonify({'status': 'error', 'message': 'Spieler nicht gefunden'}), 404
+        player.is_done = True
+        if not game.is_finished and all(p.is_done for p in game.players):
+            game.is_finished = True
+            log_action(f"Game finished (alle fertig): {game.place} on {game.date} (id {game_id})")
+        db.session.commit()
+        return jsonify({'status': 'success', 'is_finished': bool(game.is_finished)})
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"❌ Player done error: {str(e)}")
+        return jsonify({'status': 'error', 'message': 'Konnte nicht speichern'}), 500
+
+
 # ------------------------------
 # JSON-Lesezugriff für die iPhone-App (nur GET, ändert nichts)
 # Liefert dieselben Daten, die /score/<id> und /history ins HTML schreiben.
@@ -1346,7 +1371,7 @@ def _game_detail(game):
     players = []
     for p in sorted(game.players, key=lambda x: x.id):
         scores = {str(s.track): s.value for s in p.scores if s.value and s.value > 0}
-        players.append({'id': p.id, 'name': p.name, 'scores': scores})
+        players.append({'id': p.id, 'name': p.name, 'scores': scores, 'done': bool(p.is_done)})
 
     balls_by_player, choices, alt_choices, track_stats = {}, {}, {}, {}
 
@@ -1441,7 +1466,7 @@ def api_game_live(game_id):
         players = []
         for p in sorted(game.players, key=lambda x: x.id):
             scores = {str(s.track): s.value for s in p.scores if s.value and s.value > 0}
-            players.append({'id': p.id, 'scores': scores})
+            players.append({'id': p.id, 'scores': scores, 'done': bool(p.is_done)})
         return jsonify({'status': 'success', 'is_finished': bool(game.is_finished),
                         'track_count': game.track_count, 'players': players})
     except Exception as e:
